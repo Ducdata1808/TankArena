@@ -1,0 +1,338 @@
+extends CharacterBody2D
+class_name Player
+
+signal health_changed(player: Player, new_health: int, max_health: int)
+signal ammo_changed(player: Player, new_ammo: int, max_ammo: int, regen_progress: float)
+signal survival_time_updated(time_seconds: float)
+
+@export var player_id: int = 1
+@export var player_name: String = "Player 1"
+
+@export var body_color: Color = Color(0.18, 0.72, 1.0)
+@export var barrel_color: Color = Color(0.18, 0.29, 1.0)
+@export var bullet_color: Color = Color(0.15, 0.15, 0.8)
+
+@export var max_health: int = 3
+var current_health: int = 3
+
+@export var max_ammo: int = 5
+var current_ammo: int = 5
+@export var ammo_regen_interval: float = 2.0
+var ammo_regen_timer: float = 0.0
+
+@export var speed: float = 220.0
+@export var rotation_speed: float = 4.5
+@export var tank_controls: bool = false # false: 8-way directional, true: tank controls
+
+@export var bullet_scene: PackedScene = preload("res://Scenes/bullet.tscn")
+
+# ---- AI, RADAR & IMITATION RECORDING ----
+@export_group("AI & Imitation Mode")
+@export var imitation_mode: bool = false # Enable to replay movements from JSON file
+@export var imitation_file_path: String = "" # Path to replay file (leave empty for default)
+@export var ai_network_mode: bool = false # Enable to connect to local Python AI server via TCP Socket
+@export var recording_enabled: bool = true # Auto-record trajectory when not in imitation mode
+@export var auto_save_on_game_over: bool = true
+@export var show_radar_debug: bool = false # Draw radar rays on screen
+
+var radar_sensor: RadarSensor = null
+var state_recorder: StateRecorder = null
+var network_controller: AINetworkController = null
+var _wants_to_shoot_this_tick: bool = false
+var accumulated_reward: float = 0.0
+
+func add_reward(amount: float) -> void:
+	accumulated_reward += amount
+
+func get_and_reset_reward() -> float:
+	var r = accumulated_reward
+	accumulated_reward = 0.0
+	return r
+
+var survival_time: float = 0.0
+var is_dead: bool = false
+
+@onready var muzzle: Marker2D = $Muzzle
+@onready var body_rect: ColorRect = $ColorRect
+@onready var barrel_rect: ColorRect = $ColorRect2
+
+func _ready() -> void:
+	_ensure_input_actions()
+	current_health = max_health
+	current_ammo = max_ammo
+	add_to_group("players")
+	
+	if player_id == 2 and bullet_color == Color(0.15, 0.15, 0.8):
+		bullet_color = Color(1.0, 0.42, 0.08)
+		
+	if body_rect:
+		body_rect.color = body_color
+	if barrel_rect:
+		barrel_rect.color = barrel_color
+		
+	health_changed.emit(self, current_health, max_health)
+	ammo_changed.emit(self, current_ammo, max_ammo, 0.0)
+	
+	# Setup Radar Sensor & State Recorder
+	_setup_radar_and_recorder()
+
+func _setup_radar_and_recorder() -> void:
+	radar_sensor = RadarSensor.new()
+	radar_sensor.name = "RadarSensor"
+	radar_sensor.debug_draw = show_radar_debug
+	add_child(radar_sensor)
+	
+	state_recorder = StateRecorder.new()
+	state_recorder.name = "StateRecorder"
+	add_child(state_recorder)
+	state_recorder.setup(self, radar_sensor)
+	
+	if ai_network_mode:
+		network_controller = AINetworkController.new()
+		network_controller.name = "AINetworkController"
+		network_controller.enabled = true
+		add_child(network_controller)
+		print("[%s] AI Network Mode ENABLED. Attempting socket connection..." % player_name)
+	elif imitation_mode:
+		var target_file = imitation_file_path
+		if target_file == "":
+			var p_key = player_name.to_lower().replace(" ", "_")
+			target_file = "res://Recordings/%s_trajectory.json" % p_key
+			
+		var loaded = state_recorder.load_imitation_file(target_file)
+		if loaded:
+			print("[%s] Imitation Mode ENABLED. Replaying from: %s" % [player_name, target_file])
+		else:
+			push_warning("[%s] Could not load imitation file '%s'. Falling back to normal input." % [player_name, target_file])
+			imitation_mode = false
+			if recording_enabled:
+				state_recorder.start_recording()
+	elif recording_enabled:
+		state_recorder.start_recording()
+
+func _process(delta: float) -> void:
+	if is_dead:
+		return
+		
+	# Update survival time
+	survival_time += delta
+	survival_time_updated.emit(survival_time)
+	
+	# Ammo regeneration: 1 bullet every 2 seconds up to max_ammo
+	if current_ammo < max_ammo:
+		ammo_regen_timer += delta
+		if ammo_regen_timer >= ammo_regen_interval:
+			current_ammo += 1
+			ammo_regen_timer = 0.0
+			ammo_changed.emit(self, current_ammo, max_ammo, 0.0)
+		else:
+			ammo_changed.emit(self, current_ammo, max_ammo, ammo_regen_timer / ammo_regen_interval)
+	else:
+		ammo_regen_timer = 0.0
+
+func _physics_process(delta: float) -> void:
+	if is_dead:
+		return
+		
+	# If network AI is connected and controlling this player, let it handle physics
+	if ai_network_mode and network_controller and network_controller.is_connected_to_server:
+		return
+		
+	var input_dir: Vector2 = Vector2.ZERO
+	
+	if imitation_mode and state_recorder and state_recorder.is_replaying:
+		# REPLAY / IMITATION MODE: Read action from recorded file
+		var action = state_recorder.get_next_imitation_action(delta)
+		input_dir = action.input_dir
+		if action.shoot:
+			shoot()
+	else:
+		# NORMAL HUMAN INPUT MODE
+		input_dir = _get_human_input_dir()
+		
+		# Record state and action for this tick
+		if recording_enabled and state_recorder and state_recorder.is_recording:
+			state_recorder.record_tick(delta, input_dir, _wants_to_shoot_this_tick)
+			_wants_to_shoot_this_tick = false
+			
+	_apply_movement(input_dir, delta)
+
+func _get_human_input_dir() -> Vector2:
+	var dir: Vector2 = Vector2.ZERO
+	if _is_right_pressed():
+		dir.x += 1.0
+	if _is_left_pressed():
+		dir.x -= 1.0
+	if _is_down_pressed():
+		dir.y += 1.0
+	if _is_up_pressed():
+		dir.y -= 1.0
+	return dir
+
+func _apply_movement(input_dir: Vector2, delta: float) -> void:
+	if tank_controls:
+		if input_dir.x < 0:
+			rotation -= rotation_speed * delta
+		elif input_dir.x > 0:
+			rotation += rotation_speed * delta
+			
+		var forward: Vector2 = Vector2.from_angle(rotation)
+		if input_dir.y < 0:
+			velocity = forward * speed
+		elif input_dir.y > 0:
+			velocity = -forward * (speed * 0.6)
+		else:
+			velocity = Vector2.ZERO
+	else:
+		if input_dir != Vector2.ZERO:
+			var normalized_dir = input_dir.normalized()
+			velocity = normalized_dir * speed
+			var target_angle = normalized_dir.angle()
+			rotation = rotate_toward(rotation, target_angle, rotation_speed * delta * 2.5)
+		else:
+			velocity = Vector2.ZERO
+			
+	move_and_slide()
+
+func _is_up_pressed() -> bool:
+	if player_id == 1:
+		return Input.is_action_pressed("p1_up") or Input.is_action_pressed("move_up") or Input.is_key_pressed(KEY_W)
+	else:
+		return Input.is_action_pressed("p2_up") or Input.is_key_pressed(KEY_UP)
+
+func _is_down_pressed() -> bool:
+	if player_id == 1:
+		return Input.is_action_pressed("p1_down") or Input.is_action_pressed("move_down") or Input.is_key_pressed(KEY_S)
+	else:
+		return Input.is_action_pressed("p2_down") or Input.is_key_pressed(KEY_DOWN)
+
+func _is_left_pressed() -> bool:
+	if player_id == 1:
+		return Input.is_action_pressed("p1_left") or Input.is_action_pressed("move_left") or Input.is_key_pressed(KEY_A)
+	else:
+		return Input.is_action_pressed("p2_left") or Input.is_key_pressed(KEY_LEFT)
+
+func _is_right_pressed() -> bool:
+	if player_id == 1:
+		return Input.is_action_pressed("p1_right") or Input.is_action_pressed("move_right") or Input.is_key_pressed(KEY_D)
+	else:
+		return Input.is_action_pressed("p2_right") or Input.is_key_pressed(KEY_RIGHT)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_dead or imitation_mode or (ai_network_mode and network_controller and network_controller.is_connected_to_server):
+		return
+		
+	var is_shoot_pressed: bool = false
+	if player_id == 1:
+		if event.is_action_pressed("p1_shoot") or event.is_action_pressed("shoot"):
+			is_shoot_pressed = true
+		elif event is InputEventKey:
+			var key_event = event as InputEventKey
+			if key_event.pressed and not key_event.echo and key_event.keycode == KEY_SPACE:
+				is_shoot_pressed = true
+	else:
+		if event.is_action_pressed("p2_shoot"):
+			is_shoot_pressed = true
+		elif event is InputEventKey:
+			var key_event = event as InputEventKey
+			if key_event.pressed and not key_event.echo and (key_event.keycode == KEY_P or key_event.physical_keycode == KEY_P):
+				is_shoot_pressed = true
+				
+	if is_shoot_pressed:
+		_wants_to_shoot_this_tick = true
+		shoot()
+
+func shoot() -> void:
+	if current_ammo <= 0:
+		return
+		
+	current_ammo -= 1
+	var progress = (ammo_regen_timer / ammo_regen_interval) if current_ammo < max_ammo else 0.0
+	ammo_changed.emit(self, current_ammo, max_ammo, progress)
+	
+	if bullet_scene:
+		var bullet = bullet_scene.instantiate()
+		var spawn_pos = muzzle.global_position if muzzle else (global_position + Vector2.from_angle(rotation) * 35.0)
+		bullet.global_position = spawn_pos
+		bullet.direction = Vector2.from_angle(rotation)
+		bullet.shooter = self
+		bullet.bullet_color = bullet_color
+		get_parent().add_child(bullet)
+
+func take_damage(amount: int = 1) -> void:
+	if is_dead:
+		return
+		
+	current_health = max(0, current_health - amount)
+	add_reward(-3.0 * amount) # Penalty for taking damage
+	health_changed.emit(self, current_health, max_health)
+	
+	_flash_hit()
+	
+	if current_health <= 0:
+		die()
+
+func _flash_hit() -> void:
+	var tween = create_tween()
+	modulate = Color(1, 0.3, 0.3, 1)
+	tween.tween_property(self, "modulate", Color.WHITE, 0.2)
+
+func die() -> void:
+	if is_dead:
+		return
+	is_dead = true
+	GameManager.final_survival_time = survival_time
+	add_reward(-10.0) # Penalty for dying
+	
+	# Reward opponent for winning
+	var all_players = get_tree().get_nodes_in_group("players")
+	for p in all_players:
+		if p != self and p is Player and p.has_method("add_reward"):
+			p.add_reward(10.0)
+	
+	# Save recording if recording mode is active
+	if recording_enabled and state_recorder and not imitation_mode and auto_save_on_game_over:
+		var saved_path = state_recorder.stop_and_save()
+		if saved_path != "":
+			print("[%s] Trajectory successfully saved to: %s" % [player_name, saved_path])
+			
+	# Check if level has automatic RL round reset active
+	var level = get_tree().current_scene
+	if level and level.has_method("on_player_died"):
+		level.on_player_died(self)
+		return
+			
+	# Normal Human Play: The surviving player wins and transition to game_over scene!
+	if player_id == 1:
+		GameManager.winner_name = "Player 2"
+	else:
+		GameManager.winner_name = "Player 1"
+		
+	get_tree().change_scene_to_file("res://Scenes/game_over.tscn")
+
+func _exit_tree() -> void:
+	# Fallback save in case level was closed/reloaded before player died
+	if recording_enabled and state_recorder and not imitation_mode and auto_save_on_game_over and not is_dead:
+		state_recorder.stop_and_save()
+
+func _ensure_input_actions() -> void:
+	# P1: WASD + Space
+	_register_action("p1_left", KEY_A)
+	_register_action("p1_right", KEY_D)
+	_register_action("p1_up", KEY_W)
+	_register_action("p1_down", KEY_S)
+	_register_action("p1_shoot", KEY_SPACE)
+	
+	# P2: Arrow keys + P
+	_register_action("p2_left", KEY_LEFT)
+	_register_action("p2_right", KEY_RIGHT)
+	_register_action("p2_up", KEY_UP)
+	_register_action("p2_down", KEY_DOWN)
+	_register_action("p2_shoot", KEY_P)
+
+func _register_action(action_name: String, keycode: Key) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+		var ev = InputEventKey.new()
+		ev.physical_keycode = keycode
+		InputMap.action_add_event(action_name, ev)

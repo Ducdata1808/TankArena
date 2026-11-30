@@ -1,0 +1,168 @@
+[gd_scene format=3 uid="uid://c6s7uihud1234"]
+
+[ext_resource type="Script" path="res://Scripts/ui.gd" id="1_uiscr"]
+[ext_resource type="Texture2D" uid="uid://byb2hlh7ixexi" path="res://Assets/blue_heart.png" id="2_blue_heart"]
+[ext_resource type="Texture2D" uid="uid://cgjql680p1vu6" path="res://Assets/blue_circle.png" id="3_blue_circle"]
+[ext_resource type="Texture2D" uid="uid://ccnhxh1jfxqp" path="res://Assets/orange_heart.png" id="4_orange_heart"]
+[ext_resource type="Texture2D" uid="uid://dyf6cxeei1g50" path="res://Assets/orange_circle.png" id="5_orange_circle"]
+
+[node name="UI" type="CanvasLayer"]
+script = ExtResource("1_uiscr")
+
+[node name="MarginContainer" type="MarginContainer" parent="."]
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 80.0
+grow_horizontal = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 24
+
+[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer"]
+layout_mode = 2
+
+[node name="P1Container" type="VBoxContainer" parent="MarginContainer/HBoxContainer"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="P1Hearts" type="HBoxContainer" parent="MarginContainer/HBoxContainer/P1Container"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Heart1" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Hearts"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+texture = ExtResource("2_blue_heart")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Heart2" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Hearts"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+texture = ExtResource("2_blue_heart")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Heart3" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Hearts"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+texture = ExtResource("2_blue_heart")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="P1Ammo" type="HBoxContainer" parent="MarginContainer/HBoxContainer/P1Container"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Ammo1" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("3_blue_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo2" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("3_blue_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo3" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("3_blue_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo4" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("3_blue_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo5" type="TextureRect" parent="MarginContainer/HBoxContainer/P1Container/P1Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("3_blue_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TimeLabel" type="Label" parent="MarginContainer/HBoxContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.15, 0.15, 1)
+theme_override_font_sizes/font_size = 28
+text = "00:00"
+horizontal_alignment = 1
+
+[node name="P2Container" type="VBoxContainer" parent="MarginContainer/HBoxContainer"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="P2Hearts" type="HBoxContainer" parent="MarginContainer/HBoxContainer/P2Container"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 6
+
+[node name="Heart1" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Hearts"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+texture = ExtResource("4_orange_heart")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Heart2" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Hearts"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+texture = ExtResource("4_orange_heart")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Heart3" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Hearts"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+texture = ExtResource("4_orange_heart")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="P2Ammo" type="HBoxContainer" parent="MarginContainer/HBoxContainer/P2Container"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 5
+
+[node name="Ammo1" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("5_orange_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo2" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("5_orange_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo3" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("5_orange_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo4" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("5_orange_circle")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Ammo5" type="TextureRect" parent="MarginContainer/HBoxContainer/P2Container/P2Ammo"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+texture = ExtResource("5_orange_circle")
+expand_mode = 1
+stretch_mode = 5

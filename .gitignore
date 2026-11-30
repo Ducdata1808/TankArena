@@ -1,0 +1,9 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Python virtual environment & cache
+.venv/
+*/.venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,80 @@
+[gd_scene format=3 uid="uid://dnmkw0n42n535"]
+
+[ext_resource type="Script" path="res://Scripts/level.gd" id="1_level_script"]
+[ext_resource type="PackedScene" uid="uid://dtyk5nx6d1u6v" path="res://Scenes/wall.tscn" id="1_tumq0"]
+[ext_resource type="PackedScene" uid="uid://cq578hnxlp7i3" path="res://Scenes/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" uid="uid://c6s7uihud1234" path="res://Scenes/ui.tscn" id="3_ui"]
+
+[node name="Level" type="Node2D" unique_id=708926070]
+script = ExtResource("1_level_script")
+
+[node name="Background" type="ColorRect" parent="." unique_id=1453332815]
+offset_right = 1.0
+offset_bottom = 1.0
+scale = Vector2(1280, 720)
+offset_transform_enabled = true
+color = Color(0.87058824, 1, 0.84313726, 1)
+
+[node name="Borders" type="Node2D" parent="." unique_id=1084225267]
+
+[node name="Wall" parent="Borders" unique_id=1111780917 instance=ExtResource("1_tumq0")]
+position = Vector2(-10, 250)
+
+[node name="Wall2" parent="Borders" unique_id=15287631 instance=ExtResource("1_tumq0")]
+position = Vector2(-10, 720)
+
+[node name="Wall3" parent="Borders" unique_id=1818361575 instance=ExtResource("1_tumq0")]
+position = Vector2(1290, 250)
+
+[node name="Wall4" parent="Borders" unique_id=247689510 instance=ExtResource("1_tumq0")]
+position = Vector2(1290, 720)
+
+[node name="Wall5" parent="Borders" unique_id=685098931 instance=ExtResource("1_tumq0")]
+position = Vector2(250, -10)
+rotation = 1.5707964
+
+[node name="Wall6" parent="Borders" unique_id=993481572 instance=ExtResource("1_tumq0")]
+position = Vector2(750, -10)
+rotation = 1.5707964
+
+[node name="Wall7" parent="Borders" unique_id=908028247 instance=ExtResource("1_tumq0")]
+position = Vector2(1250, -10)
+rotation = 1.5707964
+
+[node name="Wall8" parent="Borders" unique_id=1314110721 instance=ExtResource("1_tumq0")]
+position = Vector2(250, 730)
+rotation = 1.5707964
+
+[node name="Wall9" parent="Borders" unique_id=1099076668 instance=ExtResource("1_tumq0")]
+position = Vector2(750, 730)
+rotation = 1.5707964
+
+[node name="Wall10" parent="Borders" unique_id=1302893369 instance=ExtResource("1_tumq0")]
+position = Vector2(1250, 730)
+rotation = 1.5707964
+
+[node name="Walls" type="Node2D" parent="." unique_id=930624800]
+
+[node name="Wall" parent="Walls" unique_id=1641291371 instance=ExtResource("1_tumq0")]
+position = Vector2(400, 250)
+
+[node name="Wall2" parent="Walls" unique_id=365760545 instance=ExtResource("1_tumq0")]
+position = Vector2(860, 470)
+
+[node name="Player1" parent="." unique_id=1213403403 instance=ExtResource("2_player")]
+position = Vector2(120, 120)
+rotation = 0.785398
+show_radar_debug = true
+
+[node name="Player2" parent="." unique_id=1208151785 instance=ExtResource("2_player")]
+position = Vector2(1160, 600)
+rotation = -2.35619
+player_id = 2
+player_name = "Player 2"
+body_color = Color(0.95, 0.35, 0.2, 1)
+barrel_color = Color(0.65, 0.15, 0.1, 1)
+bullet_color = Color(1, 0.42, 0.08, 1)
+imitation_mode = true
+ai_network_mode = true
+
+[node name="UI" parent="." unique_id=1460489633 instance=ExtResource("3_ui")]
