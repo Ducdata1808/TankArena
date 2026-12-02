@@ -64,6 +64,38 @@ TankArena/
 
 ---
 
+## 🎯 Cơ chế Thưởng & Phạt (8 Reward Profiles — `Scripts/reward_profiles.gd`)
+
+> **Quy tắc bất biến:** Không ghi đè các profile cũ (`LEGACY_V1 → SHAPED_V6`). Có thể chọn profile trực tiếp trên Inspector của node `Level` hoặc truyền qua CLI `--reward_profile SHAPED_V6|SHAPED_V7|SHAPED_V8`.
+
+### Bảng đối chiếu 8 phiên bản Reward
+
+| Hành động / Tín hiệu | `LEGACY_V1` | `SHAPED_V2` | `SHAPED_V3` | `SHAPED_V4` | `SHAPED_V5` | `SHAPED_V6` *(Mặc định — Nấc 0)* | `SHAPED_V7` *(Nấc 1)* | `SHAPED_V8` *(Nấc 2/3 Self-Play)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Bắn trúng thẳng địch** | `+4.0` | `+4.0` | `+4.0` | `+4.0` | `+4.0` | `+4.0` | `+4.0` | `+4.0` |
+| **Bắn nảy tường trúng (`bounces ≥ 1`)** | `+4.0` | `+4.0` | `+4.0` | `+4.0` | `+4.0` | `+4.0` | **`+5.5`** | **`+5.5`** |
+| **Hạ gục đối thủ (Thắng)** | `+10.0` | `+10.0` | `+10.0` | `+10.0` | `+10.0` | `+10.0` | `+10.0` | `+10.0` |
+| **Bị trúng đạn (mất 1 máu)** | `-3.0` | `-3.0` | `-3.0` | `-3.0` | `-3.0` | `-3.0` | `-3.0` | `-3.0` |
+| **Bị hạ gục (Thua)** | `-10.0` | `-10.0` | `-10.0` | `-10.0` | `-10.0` | `-10.0` | `-10.0` | `-10.0` |
+| **Phạt phụ tự dính đạn** | `-3.0` *(kép)* | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| **Đạn đập tường** | `+0.02` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` | `0.0` |
+| **Phạt thời gian / bước (`0.12s`)** | `-0.005` | `-0.01` | `-0.01` | `-0.01` | `-0.008` | `-0.008` | `-0.008` | **`-0.004`** |
+| **Dẫn đường tiếp cận (`> 250px`)** | Không | Euclidean (`0.005/px`) | Euclidean (`0.005/px`) | Euclidean (`0.005/px`) | BFS ô 40px (`0.005/px`) | **BFS mượt (`0.005/px`)** | BFS mượt (`0.005/px`) | **BFS nhẹ (`0.002/px`, 40%)** |
+| **Thưởng ngắm nòng (`≤ 20°`)** | `0.0` | `+0.01` | `+0.01` | `+0.01` | `+0.01` | **`+0.02` *(chỉ khi có LOS)*** | `+0.02` *(chỉ khi có LOS)* | **`+0.008`** *(chỉ khi có LOS)* |
+| **Phạt đứng yên / Ủi tường** | `0 / 0` | `-0.02 / 0` | `-0.02 / -0.03` | `-0.02 / -0.03` | `-0.01 / -0.015` | `-0.01 / -0.015` | `-0.01 / -0.015` | `-0.01 / -0.01` |
+| **Cột mốc vượt tường 1 & 2** | Không | Không | `+2.0 / +3.0` | `+2.0 / +3.0` | Bỏ *(dùng BFS)* | Bỏ | Bỏ | Bỏ |
+| **Lần đầu thấy địch (`LOS`)** | `0.0` | `0.0` | `+1.5` | `+1.5` | `+1.5` | `+1.5` | `+1.5` | **`+0.6`** |
+| **Bắn có chủ đích (`LOS+ngắm`)** | Không | Không | Không | `+0.15` | `+0.15` | **`+0.35`** | `+0.35` | **`+0.15`** |
+| **Phạt bắn mù (không LOS / lệch góc)** | Không | Không | Không | `-0.10` | `-0.10` | **`-0.25`** | **`-0.12` *(≥3 đạn)* / `-0.25` *(≤2 đạn)*** | **`-0.05` *(≥3 đạn)* / `-0.12` *(≤2 đạn)*** |
+| **Phạt hết giờ (Timeout)** | `-3.0` | `-3.0` | `-3.0` | `-3.0` | `-3.0 + 1.5×ΔHP` | `-3.0 + 1.5×ΔHP` | `-3.0 + 1.5×ΔHP` | `-3.0 + 1.5×ΔHP` |
+
+### Ý nghĩa thiết kế của 3 profile chính hiện dùng
+* **`SHAPED_V6` (Nấc 0 — Vượt tường & bắn thẳng):** Dẫn đường BFS mượt từng frame giúp AI rẽ vòng qua tường thay vì đâm thẳng; miễn phạt khoảng cách khi đã vào tầm giao tranh `≤ 250px` để AI tự do lách ngang né đạn; chỉ thưởng ngắm nòng khi đang có tầm nhìn thẳng (`LOS`).
+* **`SHAPED_V7` (Nấc 1 — Mở khóa đạn nảy tường):** Thưởng mạnh **`+5.5`** khi bắn đạn đập tường trúng địch và giảm nhẹ phạt bắn mù còn `-0.12` khi còn dư đạn (`≥ 3` viên) để AI dám thử góc nảy tường nhưng vẫn giữ kỷ luật khi sắp cạn đạn (`≤ 2` viên).
+* **`SHAPED_V8` (Nấc 2 & Nấc 3 — Self-Play):** Cắt trọng số shaping phụ xuống ~40% để AI không "farm điểm phụ" mà tập trung tuyệt đối vào chiến thuật thắng ván (`+4.0 / +5.5 / +10.0` vs `-3.0 / -10.0`).
+
+---
+
 ## 🛠 Yêu cầu môi trường
 
 1. **Godot Engine:** Phiên bản `4.2+` (khuyên dùng `4.3+` / `4.6+`).
