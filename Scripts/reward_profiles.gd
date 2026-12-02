@@ -7,9 +7,32 @@ enum Profile {
 	SHAPED_V4,
 	SHAPED_V5,
 	SHAPED_V6,
+	SHAPED_V7,
+	SHAPED_V8,
 }
 
 static var active_profile: Profile = Profile.SHAPED_V6
+
+static func parse_profile_name(profile_name: String) -> int:
+	match profile_name.strip_edges().to_upper():
+		"LEGACY_V1", "V1":
+			return Profile.LEGACY_V1
+		"SHAPED_V2", "V2":
+			return Profile.SHAPED_V2
+		"SHAPED_V3", "V3":
+			return Profile.SHAPED_V3
+		"SHAPED_V4", "V4":
+			return Profile.SHAPED_V4
+		"SHAPED_V5", "V5":
+			return Profile.SHAPED_V5
+		"SHAPED_V6", "V6":
+			return Profile.SHAPED_V6
+		"SHAPED_V7", "V7":
+			return Profile.SHAPED_V7
+		"SHAPED_V8", "V8":
+			return Profile.SHAPED_V8
+		_:
+			return -1
 
 static func get_config(profile: Profile = active_profile) -> Dictionary:
 	match profile:
@@ -162,7 +185,7 @@ static func get_config(profile: Profile = active_profile) -> Dictionary:
 				"timeout_base_penalty": -3.0,
 				"timeout_hp_diff_weight": 1.5,
 			}
-		_:
+		Profile.SHAPED_V6:
 			# SHAPED_V6: Tinh chỉnh từ V5:
 			# 1. Tăng tương phản bắn có chủ đích (+0.35 khi có LOS + ngắm chuẩn / -0.25 khi bắn mù)
 			# 2. Chỉ thưởng aim_reward (+0.02) khi ĐANG CÓ LOS (không kéo xe quay vào tường)
@@ -170,6 +193,7 @@ static func get_config(profile: Profile = active_profile) -> Dictionary:
 			return {
 				"name": "SHAPED_V6",
 				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 4.0,
 				"self_hit_extra_penalty": 0.0,
 				"wall_bounce": 0.0,
 				"take_damage": -3.0,
@@ -197,3 +221,80 @@ static func get_config(profile: Profile = active_profile) -> Dictionary:
 				"timeout_base_penalty": -3.0,
 				"timeout_hp_diff_weight": 1.5,
 			}
+		Profile.SHAPED_V7:
+			# SHAPED_V7 (Nấc 1 - Mở khóa bắn đạn nảy tường & giao tranh tay đôi):
+			# 1. Thưởng đặc biệt +5.5 khi bắn đạn nảy tường (bounces >= 1) trúng địch (thay vì +4.0)
+			# 2. Giảm nhẹ phạt bắn mù từ -0.25 -> -0.12 khi đạn còn dư (ammo >= 3) để dám thử trickshot,
+			#    vẫn giữ phạt -0.25 nếu cố xả khi sắp cạn đạn (ammo <= 2)
+			return {
+				"name": "SHAPED_V7",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": 0.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.008,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"approach_combat_range_px": 250.0,
+				"approach_reward_per_px": 0.005,
+				"aim_angle_threshold_rad": 0.35,
+				"aim_reward": 0.02,
+				"aim_requires_los": true,
+				"stuck_move_threshold_px": 2.0,
+				"stuck_penalty": -0.01,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 1.5,
+				"wall_collision_penalty": -0.015,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.35,
+				"blind_shot_penalty": -0.25,
+				"blind_shot_penalty_high_ammo": -0.12,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -3.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		Profile.SHAPED_V8:
+			# SHAPED_V8 (Nấc 2 & Nấc 3 - Self-Play):
+			# Giảm dần trọng số shaping (BFS/aim/LOS/purposeful shot) xuống ~40% so với V6/V7
+			# để AI ưu tiên tuyệt đối mục tiêu thắng ván (+4.0/+5.5/+10.0 vs -3.0/-10.0) và sáng tạo chiến thuật.
+			return {
+				"name": "SHAPED_V8",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": 0.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.004,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"approach_combat_range_px": 250.0,
+				"approach_reward_per_px": 0.002,
+				"aim_angle_threshold_rad": 0.35,
+				"aim_reward": 0.008,
+				"aim_requires_los": true,
+				"stuck_move_threshold_px": 2.0,
+				"stuck_penalty": -0.01,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 0.6,
+				"wall_collision_penalty": -0.01,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.15,
+				"blind_shot_penalty": -0.12,
+				"blind_shot_penalty_high_ammo": -0.05,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -3.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		_:
+			return get_config(Profile.SHAPED_V6)

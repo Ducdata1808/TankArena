@@ -15,8 +15,9 @@ func _ready() -> void:
 	if get_parent() is CharacterBody2D:
 		owner_player = get_parent() as CharacterBody2D
 
-func _process(_delta: float) -> void:
-	if debug_draw:
+func _physics_process(_delta: float) -> void:
+	if debug_draw and DisplayServer.get_name() != "headless" and owner_player and not owner_player.is_dead:
+		scan(owner_player)
 		queue_redraw()
 
 func scan(player: CharacterBody2D) -> Dictionary:
@@ -214,12 +215,27 @@ func _build_v2_features(
 	feats.append(snapped(clamp(ammo_ratio, 0.0, 1.0), 0.001))
 
 	# (5 dims) Trạng thái đối thủ (World-space dx, dy, dist, has_los, aim_alignment)
+	# Khi khuất tường (has_los=false), (dx, dy) tự chuyển thành hướng rẽ vòng tường theo BFS
+	# để AI biết đi theo đường ngắn nhất qua khe tường thay vì đâm thẳng vào tường.
 	if enemy_node:
-		var delta_e = enemy_node.global_position - my_pos
 		var aim_align = cos(angle_difference(my_rot, enemy_world_angle))
-		feats.append(snapped(clamp(delta_e.x / arena_size.x, -1.0, 1.0), 0.001))
-		feats.append(snapped(clamp(delta_e.y / arena_size.y, -1.0, 1.0), 0.001))
-		feats.append(snapped(clamp(enemy_dist_px / arena_size.x, 0.0, 1.0), 0.001))
+		var level = player.get_tree().current_scene
+		if has_enemy_los:
+			var delta_e = enemy_node.global_position - my_pos
+			feats.append(snapped(clamp(delta_e.x / arena_size.x, -1.0, 1.0), 0.001))
+			feats.append(snapped(clamp(delta_e.y / arena_size.y, -1.0, 1.0), 0.001))
+			feats.append(snapped(clamp(enemy_dist_px / arena_size.x, 0.0, 1.0), 0.001))
+		else:
+			var nav_dir = (enemy_node.global_position - my_pos).normalized()
+			var nav_dist = enemy_dist_px
+			if level and level.has_method("get_next_path_direction"):
+				nav_dir = level.get_next_path_direction(my_pos, enemy_node.global_position)
+			if level and level.has_method("get_path_distance_px"):
+				nav_dist = level.get_path_distance_px(my_pos, enemy_node.global_position, true)
+			var max_nav_norm = max(1800.0, max(arena_size.x, arena_size.y) * 1.4)
+			feats.append(snapped(clamp(nav_dir.x, -1.0, 1.0), 0.001))
+			feats.append(snapped(clamp(nav_dir.y, -1.0, 1.0), 0.001))
+			feats.append(snapped(clamp(nav_dist / max_nav_norm, 0.0, 1.0), 0.001))
 		feats.append(1.0 if has_enemy_los else 0.0)
 		feats.append(snapped(aim_align, 0.001))
 	else:

@@ -86,8 +86,11 @@ func _handle_player_hit(target: Node2D, cfg: Dictionary) -> void:
 	_has_hit = true
 	if shooter and shooter.has_method("add_reward"):
 		if target != shooter:
-			shooter.add_reward(cfg.hit_enemy)
+			if bounces >= 1:
+				shooter.add_reward(float(cfg.get("ricochet_hit_bonus", cfg.hit_enemy)))
+			else:
+				shooter.add_reward(float(cfg.hit_enemy))
 		elif cfg.self_hit_extra_penalty != 0.0:
-			shooter.add_reward(cfg.self_hit_extra_penalty)
+			shooter.add_reward(float(cfg.self_hit_extra_penalty))
 	target.take_damage(1)
 	queue_free()

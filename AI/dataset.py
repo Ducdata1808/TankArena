@@ -10,6 +10,8 @@ import os
 import glob
 import json
 import math
+from collections import deque
+from typing import Optional
 import numpy as np
 import torch
 from torch.utils.data import Dataset
@@ -17,15 +19,55 @@ from torch.utils.data import Dataset
 FEATURE_DIM = 23  # v1 mặc định: 16 ray + 2 enemy + 2 bullet + 3 tank status (giữ tương thích ngược)
 FEATURE_DIM_V1 = 23
 FEATURE_DIM_V2 = 30  # v2: 16 world wall rays + 6 self + 5 enemy (có has_los) + 3 bullet (có approaching_speed)
+DEFAULT_FRAME_STACK = 3
+FEATURE_DIM_V3 = FEATURE_DIM_V2 * DEFAULT_FRAME_STACK  # v3: 3 khung v2 liên tiếp = 90 chiều
 
 
-def get_feature_dim(obs_version: str = "v1") -> int:
+def get_feature_dim(obs_version: str = "v1", frame_stack: int = DEFAULT_FRAME_STACK) -> int:
     ver = (obs_version or "v1").strip().lower()
+    if ver == "v3":
+        return FEATURE_DIM_V2 * max(1, int(frame_stack))
     if ver == "v2":
         return FEATURE_DIM_V2
     if ver == "v1":
         return FEATURE_DIM_V1
-    raise ValueError(f"obs_version không hợp lệ: '{obs_version}'. Chỉ hỗ trợ: v1, v2.")
+    raise ValueError(f"obs_version không hợp lệ: '{obs_version}'. Chỉ hỗ trợ: v1, v2, v3.")
+
+
+class FrameStacker:
+    """
+    Bộ đệm xếp chồng K khung quan sát v2 liên tiếp (Nấc 3 - v3) giúp AI đọc vận tốc địch & quỹ đạo đạn nảy.
+    Khi mới bắt đầu ván (sau reset), khung đầu tiên được nhân bản K lần theo chuẩn Atari/Gymnasium.
+    """
+
+    def __init__(self, frame_stack: int = DEFAULT_FRAME_STACK, base_dim: int = FEATURE_DIM_V2):
+        self.frame_stack = max(1, int(frame_stack))
+        self.base_dim = int(base_dim)
+        self._frames: deque[np.ndarray] = deque(maxlen=self.frame_stack)
+
+    def reset(self) -> None:
+        self._frames.clear()
+
+    def push(self, frame: np.ndarray) -> np.ndarray:
+        arr = np.asarray(frame, dtype=np.float32).reshape(self.base_dim)
+        if not self._frames:
+            for _ in range(self.frame_stack):
+                self._frames.append(arr.copy())
+        else:
+            self._frames.append(arr.copy())
+        return np.concatenate(list(self._frames), axis=0).astype(np.float32, copy=False)
+
+    def peek(self, next_frame: Optional[np.ndarray] = None) -> np.ndarray:
+        if next_frame is None:
+            if not self._frames:
+                return np.zeros(self.base_dim * self.frame_stack, dtype=np.float32)
+            return np.concatenate(list(self._frames), axis=0).astype(np.float32, copy=False)
+
+        arr = np.asarray(next_frame, dtype=np.float32).reshape(self.base_dim)
+        if not self._frames:
+            return np.concatenate([arr] * self.frame_stack, axis=0).astype(np.float32, copy=False)
+        frames = list(self._frames)[1:] + [arr]
+        return np.concatenate(frames, axis=0).astype(np.float32, copy=False)
 
 
 def extract_features_from_state(state: dict) -> np.ndarray:
@@ -142,11 +184,11 @@ def extract_features_v2_from_state(state: dict) -> np.ndarray:
 
 def extract_features(state: dict, obs_version: str = "v1") -> np.ndarray:
     ver = (obs_version or "v1").strip().lower()
-    if ver == "v2":
+    if ver in ("v2", "v3"):
         return extract_features_v2_from_state(state)
     if ver == "v1":
         return extract_features_from_state(state)
-    raise ValueError(f"obs_version không hợp lệ: '{obs_version}'. Chỉ hỗ trợ: v1, v2.")
+    raise ValueError(f"obs_version không hợp lệ: '{obs_version}'. Chỉ hỗ trợ: v1, v2, v3.")
 
 
 class TankTrajectoryDataset(Dataset):

@@ -79,6 +79,15 @@ func _ready() -> void:
 	health_changed.emit(self, current_health, max_health)
 	ammo_changed.emit(self, current_ammo, max_ammo, 0.0)
 	
+	# Cho phép CLI --self-play bật AI Network Mode cho cả Player 1 (Nấc 2 Self-Play)
+	if player_id == 1:
+		for arg in OS.get_cmdline_user_args():
+			if arg == "--self-play":
+				ai_network_mode = true
+				sparring_bot_mode = false
+				imitation_mode = false
+				break
+
 	# Setup Radar Sensor & State Recorder
 	_setup_radar_and_recorder()
 
@@ -115,7 +124,7 @@ func _setup_radar_and_recorder() -> void:
 				state_recorder.start_recording()
 	elif sparring_bot_mode:
 		print("[%s] Sparring Bot Mode ENABLED (shoot=%s, interval=%.1fs)." % [player_name, str(sparring_bot_shoot_enabled), sparring_bot_shoot_interval])
-	elif recording_enabled:
+	elif recording_enabled and DisplayServer.get_name() != "headless":
 		state_recorder.start_recording()
 
 func _process(delta: float) -> void:

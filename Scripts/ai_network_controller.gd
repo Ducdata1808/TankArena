@@ -7,8 +7,9 @@ signal disconnected_from_ai()
 @export var enabled: bool = false # Tick chọn để AI qua Socket điều khiển Player này
 @export var host: String = "127.0.0.1"
 @export var port: int = 11000
-@export var send_interval_sec: float = 0.05 # 20 Hz (mỗi 0.05 giây gửi 1 lần)
+@export var send_interval_sec: float = 0.12 # ~8.3 Hz (mỗi 0.12 giây gửi 1 lần để xe di chuyển & xoay nòng dứt khoát)
 
+var env_id: int = -1
 var player: Player = null
 var tcp: StreamPeerTCP = StreamPeerTCP.new()
 var is_connected_to_server: bool = false
@@ -34,6 +35,13 @@ func reset_shaping_state() -> void:
 	_saw_enemy_los = false
 
 func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			var p = int(arg.get_slice("=", 1))
+			if p > 0:
+				port = p
+		elif arg.begins_with("--env-id="):
+			env_id = int(arg.get_slice("=", 1))
 	if get_parent() is Player:
 		player = get_parent() as Player
 		
@@ -90,7 +98,7 @@ func _physics_process(delta: float) -> void:
 			reconnect_timer = 0.0
 			connect_to_server()
 
-func _send_state_to_python(is_terminal: bool) -> void:
+func _send_state_to_python(is_terminal: bool, round_result: String = "") -> void:
 	if not player:
 		return
 		
@@ -107,6 +115,7 @@ func _send_state_to_python(is_terminal: bool) -> void:
 		reset_shaping_state()
 		
 	var packet = {
+		"env_id": env_id,
 		"state": {
 			"player_id": player.player_id,
 			"player_name": player.player_name,
@@ -120,16 +129,17 @@ func _send_state_to_python(is_terminal: bool) -> void:
 			"radar": radar_info
 		},
 		"reward": snapped(step_reward, 0.001),
-		"done": is_terminal
+		"done": is_terminal,
+		"round_result": round_result
 	}
 	
 	# Gói tin kết thúc bằng \n
 	var json_line = JSON.stringify(packet) + "\n"
 	tcp.put_data(json_line.to_utf8_buffer())
 
-func send_terminal_step() -> void:
+func send_terminal_step(round_result: String = "") -> void:
 	if is_connected_to_server and player:
-		_send_state_to_python(true)
+		_send_state_to_python(true, round_result)
 
 func _compute_shaping_reward(cfg: Dictionary) -> float:
 	var shaping: float = 0.0
@@ -258,12 +268,13 @@ func _receive_actions_from_python() -> void:
 				if level and level.has_method("apply_curriculum_stage"):
 					level.apply_curriculum_stage(int(current_action["curriculum_stage"]))
 			if current_action.get("shoot", false):
-				var had_ammo = player.current_ammo > 0
+				var ammo_before_shot = player.current_ammo
+				var had_ammo = ammo_before_shot > 0
 				player.shoot()
 				if had_ammo:
-					_apply_shooting_reward()
+					_apply_shooting_reward(ammo_before_shot)
 
-func _apply_shooting_reward() -> void:
+func _apply_shooting_reward(ammo_before_shot: int = 0) -> void:
 	var cfg = RewardProfiles.get_config()
 	if not cfg.get("use_purposeful_shooting", false):
 		return
@@ -283,7 +294,11 @@ func _apply_shooting_reward() -> void:
 			player.add_reward(float(cfg.aimed_shot_reward))
 			return
 
-	player.add_reward(float(cfg.blind_shot_penalty))
+	var high_ammo_thresh = int(cfg.get("blind_shot_high_ammo_threshold", 999))
+	if ammo_before_shot >= high_ammo_thresh and cfg.has("blind_shot_penalty_high_ammo"):
+		player.add_reward(float(cfg.blind_shot_penalty_high_ammo))
+	else:
+		player.add_reward(float(cfg.blind_shot_penalty))
 
 func _apply_ai_action(delta: float) -> void:
 	var move_x = float(current_action.get("move_x", 0.0))

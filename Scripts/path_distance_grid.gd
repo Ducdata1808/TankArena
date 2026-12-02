@@ -1,18 +1,31 @@
 class_name PathDistanceGrid
 
 const CELL_SIZE: float = 40.0
-const GRID_W: int = 32 # 1280 / 40
-const GRID_H: int = 18 # 720 / 40
 const INF_DIST: float = 1e9
 
+var grid_w: int = 32
+var grid_h: int = 18
+var arena_size: Vector2 = Vector2(1280.0, 720.0)
+
 var _blocked: PackedByteArray = PackedByteArray()
+var _walkable_cells: Array[Vector2i] = []
 var _cached_target_idx: int = -1
 var _dist_field: PackedFloat32Array = PackedFloat32Array()
 var _is_built: bool = false
 
-func build_from_world(space_state: PhysicsDirectSpaceState2D, agent_radius: float = 18.0) -> void:
-	_blocked.resize(GRID_W * GRID_H)
-	_dist_field.resize(GRID_W * GRID_H)
+func build_from_world(
+	space_state: PhysicsDirectSpaceState2D,
+	agent_radius: float = 18.0,
+	map_size: Vector2 = Vector2(1280.0, 720.0)
+) -> void:
+	if map_size.x > 0.0 and map_size.y > 0.0:
+		arena_size = map_size
+	grid_w = max(4, int(ceil(arena_size.x / CELL_SIZE)))
+	grid_h = max(4, int(ceil(arena_size.y / CELL_SIZE)))
+
+	_blocked.resize(grid_w * grid_h)
+	_dist_field.resize(grid_w * grid_h)
+	_walkable_cells.clear()
 	_cached_target_idx = -1
 
 	var shape = CircleShape2D.new()
@@ -23,12 +36,15 @@ func build_from_world(space_state: PhysicsDirectSpaceState2D, agent_radius: floa
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
 
-	for gy in range(GRID_H):
-		for gx in range(GRID_W):
+	for gy in range(grid_h):
+		for gx in range(grid_w):
 			var center = _cell_to_world(gx, gy)
 			query.transform = Transform2D(0.0, center)
 			var hits = space_state.intersect_shape(query, 1)
-			_blocked[gy * GRID_W + gx] = 1 if not hits.is_empty() else 0
+			var blocked_flag = 1 if not hits.is_empty() else 0
+			_blocked[gy * grid_w + gx] = blocked_flag
+			if blocked_flag == 0:
+				_walkable_cells.append(Vector2i(gx, gy))
 
 	_is_built = true
 
@@ -36,7 +52,54 @@ func is_position_walkable(pos: Vector2) -> bool:
 	if not _is_built:
 		return true
 	var cell = _world_to_cell(pos)
-	return _blocked[cell.y * GRID_W + cell.x] == 0
+	return _blocked[cell.y * grid_w + cell.x] == 0
+
+func get_walkable_cell_count() -> int:
+	return _walkable_cells.size()
+
+func sample_spawn_pair(
+	fallback_p1: Vector2,
+	fallback_p2: Vector2,
+	close_prob: float = 0.30,
+	close_min: float = 220.0,
+	close_max: float = 450.0,
+	far_min: float = 500.0,
+	far_max: float = 1400.0
+) -> Array:
+	if not _is_built or _walkable_cells.size() < 2:
+		return [fallback_p1, fallback_p2, fallback_p1.distance_to(fallback_p2)]
+
+	var want_close = randf() < close_prob
+	var min_d = close_min if want_close else far_min
+	var max_d = close_max if want_close else max(far_max, arena_size.length() * 0.95)
+
+	for _attempt in range(8):
+		var c1 = _walkable_cells[randi() % _walkable_cells.size()]
+		var c1_idx = c1.y * grid_w + c1.x
+		if c1_idx != _cached_target_idx:
+			_recompute_field(c1)
+			_cached_target_idx = c1_idx
+
+		var candidates: Array[Vector2i] = []
+		var reachable_fallback: Array[Vector2i] = []
+		for cell in _walkable_cells:
+			if cell == c1:
+				continue
+			var d = _dist_field[cell.y * grid_w + cell.x]
+			if d >= INF_DIST * 0.5:
+				continue
+			if d >= min_d and d <= max_d:
+				candidates.append(cell)
+			elif d >= close_min:
+				reachable_fallback.append(cell)
+
+		var pool = candidates if not candidates.is_empty() else reachable_fallback
+		if not pool.is_empty():
+			var c2 = pool[randi() % pool.size()]
+			var dist_px = _dist_field[c2.y * grid_w + c2.x]
+			return [_cell_to_world(c1.x, c1.y), _cell_to_world(c2.x, c2.y), dist_px]
+
+	return [fallback_p1, fallback_p2, fallback_p1.distance_to(fallback_p2)]
 
 func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = false) -> float:
 	if not _is_built:
@@ -47,12 +110,12 @@ func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = fal
 	if target_cell.x < 0 or start_cell.x < 0:
 		return from_pos.distance_to(to_pos)
 
-	var target_idx = target_cell.y * GRID_W + target_cell.x
+	var target_idx = target_cell.y * grid_w + target_cell.x
 	if target_idx != _cached_target_idx:
 		_recompute_field(target_cell)
 		_cached_target_idx = target_idx
 
-	var start_idx = start_cell.y * GRID_W + start_cell.x
+	var start_idx = start_cell.y * grid_w + start_cell.x
 	var d = _dist_field[start_idx]
 	if d >= INF_DIST * 0.5:
 		return from_pos.distance_to(to_pos)
@@ -61,7 +124,7 @@ func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = fal
 	if start_idx == target_idx:
 		return from_pos.distance_to(to_pos)
 
-	# Chế độ làm mượt (SHAPED_V6): cộng khoảng cách thực từ xe tới tâm ô kế tiếp gần đích nhất
+	# Chế độ làm mượt (SHAPED_V6+): cộng khoảng cách thực từ xe tới tâm ô kế tiếp gần đích nhất
 	# giúp tín hiệu Δdist liên tục theo từng frame thay vì nhảy bậc mỗi 40px
 	if smooth:
 		var best_dist: float = d
@@ -73,13 +136,13 @@ func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = fal
 		for k in range(8):
 			var nx = start_cell.x + dirs[k].x
 			var ny = start_cell.y + dirs[k].y
-			if nx < 0 or nx >= GRID_W or ny < 0 or ny >= GRID_H:
+			if nx < 0 or nx >= grid_w or ny < 0 or ny >= grid_h:
 				continue
-			var n_idx = ny * GRID_W + nx
+			var n_idx = ny * grid_w + nx
 			if _blocked[n_idx] != 0:
 				continue
 			if k >= 4:
-				if _blocked[start_cell.y * GRID_W + nx] != 0 or _blocked[ny * GRID_W + start_cell.x] != 0:
+				if _blocked[start_cell.y * grid_w + nx] != 0 or _blocked[ny * grid_w + start_cell.x] != 0:
 					continue
 			if _dist_field[n_idx] < best_dist:
 				best_dist = _dist_field[n_idx]
@@ -89,11 +152,64 @@ func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = fal
 
 	return d
 
+func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
+	if not _is_built:
+		return (to_pos - from_pos).normalized()
+
+	var target_cell = _find_nearest_free_cell(_world_to_cell(to_pos))
+	var start_cell = _find_nearest_free_cell(_world_to_cell(from_pos))
+	if target_cell.x < 0 or start_cell.x < 0:
+		return (to_pos - from_pos).normalized()
+
+	var target_idx = target_cell.y * grid_w + target_cell.x
+	if target_idx != _cached_target_idx:
+		_recompute_field(target_cell)
+		_cached_target_idx = target_idx
+
+	if start_cell == target_cell:
+		return (to_pos - from_pos).normalized()
+
+	# Nhìn trước tối đa 2 ô dọc theo đường ngắn nhất BFS để rẽ góc tường mượt mà
+	var cur = start_cell
+	var dirs = [
+		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+		Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)
+	]
+	for _step in range(2):
+		if cur == target_cell:
+			break
+		var cur_dist = _dist_field[cur.y * grid_w + cur.x]
+		var best_dist = cur_dist
+		var best_cell = cur
+		for k in range(8):
+			var nx = cur.x + dirs[k].x
+			var ny = cur.y + dirs[k].y
+			if nx < 0 or nx >= grid_w or ny < 0 or ny >= grid_h:
+				continue
+			var n_idx = ny * grid_w + nx
+			if _blocked[n_idx] != 0:
+				continue
+			if k >= 4:
+				if _blocked[cur.y * grid_w + nx] != 0 or _blocked[ny * grid_w + cur.x] != 0:
+					continue
+			if _dist_field[n_idx] < best_dist:
+				best_dist = _dist_field[n_idx]
+				best_cell = Vector2i(nx, ny)
+		if best_cell == cur:
+			break
+		cur = best_cell
+
+	var waypoint = _cell_to_world(cur.x, cur.y)
+	var delta = waypoint - from_pos
+	if delta.length_squared() < 1e-4:
+		return (to_pos - from_pos).normalized()
+	return delta.normalized()
+
 func _recompute_field(target_cell: Vector2i) -> void:
-	for i in range(GRID_W * GRID_H):
+	for i in range(grid_w * grid_h):
 		_dist_field[i] = INF_DIST
 
-	var target_idx = target_cell.y * GRID_W + target_cell.x
+	var target_idx = target_cell.y * grid_w + target_cell.x
 	_dist_field[target_idx] = 0.0
 
 	var queue: Array[Vector2i] = [target_cell]
@@ -112,20 +228,20 @@ func _recompute_field(target_cell: Vector2i) -> void:
 	while head < queue.size():
 		var cur = queue[head]
 		head += 1
-		var cur_idx = cur.y * GRID_W + cur.x
+		var cur_idx = cur.y * grid_w + cur.x
 		var cur_dist = _dist_field[cur_idx]
 
 		for k in range(8):
 			var nx = cur.x + dirs[k].x
 			var ny = cur.y + dirs[k].y
-			if nx < 0 or nx >= GRID_W or ny < 0 or ny >= GRID_H:
+			if nx < 0 or nx >= grid_w or ny < 0 or ny >= grid_h:
 				continue
-			var n_idx = ny * GRID_W + nx
+			var n_idx = ny * grid_w + nx
 			if _blocked[n_idx] != 0:
 				continue
 			# Chặn cắt góc tường khi đi chéo
 			if k >= 4:
-				if _blocked[cur.y * GRID_W + nx] != 0 or _blocked[ny * GRID_W + cur.x] != 0:
+				if _blocked[cur.y * grid_w + nx] != 0 or _blocked[ny * grid_w + cur.x] != 0:
 					continue
 			var cand = cur_dist + costs[k]
 			if cand + 1e-3 < _dist_field[n_idx]:
@@ -133,22 +249,22 @@ func _recompute_field(target_cell: Vector2i) -> void:
 				queue.append(Vector2i(nx, ny))
 
 func _world_to_cell(pos: Vector2) -> Vector2i:
-	var gx = clampi(int(floor(pos.x / CELL_SIZE)), 0, GRID_W - 1)
-	var gy = clampi(int(floor(pos.y / CELL_SIZE)), 0, GRID_H - 1)
+	var gx = clampi(int(floor(pos.x / CELL_SIZE)), 0, grid_w - 1)
+	var gy = clampi(int(floor(pos.y / CELL_SIZE)), 0, grid_h - 1)
 	return Vector2i(gx, gy)
 
 func _cell_to_world(gx: int, gy: int) -> Vector2:
 	return Vector2((float(gx) + 0.5) * CELL_SIZE, (float(gy) + 0.5) * CELL_SIZE)
 
 func _find_nearest_free_cell(cell: Vector2i) -> Vector2i:
-	if _blocked[cell.y * GRID_W + cell.x] == 0:
+	if _blocked[cell.y * grid_w + cell.x] == 0:
 		return cell
 	for radius in range(1, 5):
 		for dy in range(-radius, radius + 1):
 			for dx in range(-radius, radius + 1):
 				var nx = cell.x + dx
 				var ny = cell.y + dy
-				if nx >= 0 and nx < GRID_W and ny >= 0 and ny < GRID_H:
-					if _blocked[ny * GRID_W + nx] == 0:
+				if nx >= 0 and nx < grid_w and ny >= 0 and ny < grid_h:
+					if _blocked[ny * grid_w + nx] == 0:
 						return Vector2i(nx, ny)
 	return Vector2i(-1, -1)

@@ -28,6 +28,8 @@ class TrainingProfile:
     rl_rollout_steps: int
     rl_ppo_epochs: int
     rl_lr: float
+    rl_num_envs: int
+    godot_time_scale: float
     # Runtime flags
     enable_tf32: bool
     enable_cudnn_benchmark: bool
@@ -128,6 +130,8 @@ def resolve_training_profile(profile_name: str = "auto", preferred_device: str =
             rl_rollout_steps=2048,
             rl_ppo_epochs=6,
             rl_lr=3e-4,
+            rl_num_envs=8,
+            godot_time_scale=8.0,
             enable_tf32=use_cuda_opts,
             enable_cudnn_benchmark=use_cuda_opts,
         )
@@ -147,6 +151,8 @@ def resolve_training_profile(profile_name: str = "auto", preferred_device: str =
             rl_rollout_steps=1024,
             rl_ppo_epochs=4,
             rl_lr=3e-4,
+            rl_num_envs=4,
+            godot_time_scale=6.0,
             enable_tf32=False,
             enable_cudnn_benchmark=False,
         )
@@ -165,6 +171,8 @@ def resolve_training_profile(profile_name: str = "auto", preferred_device: str =
         rl_rollout_steps=1024,
         rl_ppo_epochs=4,
         rl_lr=3e-4,
+        rl_num_envs=2,
+        godot_time_scale=5.0,
         enable_tf32=False,
         enable_cudnn_benchmark=False,
     )

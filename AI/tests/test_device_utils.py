@@ -40,6 +40,8 @@ class TrainingProfileTests(unittest.TestCase):
         self.assertEqual(profile.device.type, "cuda")
         self.assertEqual(profile.imitation_batch_size, 256)
         self.assertEqual(profile.rl_rollout_steps, 2048)
+        self.assertEqual(profile.rl_num_envs, 8)
+        self.assertEqual(profile.godot_time_scale, 8.0)
         self.assertTrue(profile.pin_memory)
         self.assertTrue(profile.enable_tf32)
 
@@ -51,6 +53,8 @@ class TrainingProfileTests(unittest.TestCase):
         self.assertEqual(profile.device.type, "mps")
         self.assertEqual(profile.imitation_batch_size, 64)
         self.assertEqual(profile.rl_rollout_steps, 1024)
+        self.assertEqual(profile.rl_num_envs, 4)
+        self.assertEqual(profile.godot_time_scale, 6.0)
         self.assertEqual(profile.num_workers, 0)
         self.assertFalse(profile.pin_memory)
         self.assertFalse(profile.enable_tf32)
