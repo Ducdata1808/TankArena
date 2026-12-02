@@ -1,169 +1,169 @@
-# 🚀 Tank Arena - Hệ thống Game & AI Huấn Luyện (Reinforcement Learning - PPO)
+# Tank Arena — Game Đối Kháng Xe Tăng 2D & Hệ Thống RL Multi-Env PPO
 
-Dự án game đối kháng xe tăng 2D được xây dựng trên **Godot 4.x**, tích hợp hệ thống huấn luyện AI tự động bằng **Học tăng cường (Reinforcement Learning - thuật toán PPO)** qua socket kết nối trực tiếp với **Python (PyTorch)**.
+Dự án game đối kháng xe tăng 2D xây dựng trên **Godot 4.x**, tích hợp hoàn chỉnh hệ thống huấn luyện AI bằng **Học tăng cường (Multi-Env PPO)** kết nối qua TCP Socket với **Python (PyTorch)** — hỗ trợ đầy đủ từ học nền tảng vượt tường, bắn đạn nảy tường, **Self-Play + Opponent Pool**, **Frame Stacking (`v3` 90 chiều)** đến đóng gói **3 mức độ khó (`Easy / Medium / Hard`)**.
 
 ---
 
 ## 📂 Cấu trúc dự án
 
 ```text
-tank-arena/
-├── Assets/                 # Hình ảnh sprite, icon xe tăng, tim (máu), đạn
-├── Scenes/                 # Các scene Godot (level.tscn, player.tscn, ui.tscn, game_over.tscn, wall.tscn)
-├── Scripts/                # Mã nguồn GDScript
-│   ├── level.gd            # Quản lý trận đấu, tự động reset ván đấu khi train RL
-│   ├── player.gd           # Điều khiển xe tăng, cơ chế máu, đạn, điểm thưởng RL
-│   ├── radar_sensor.gd     # Cảm biến Radar 8 tia quét 360° phát hiện tường, địch, đạn
-│   ├── ai_network_controller.gd # Giao tiếp TCP Socket hai chiều gửi State/Reward sang Python
-│   ├── bullet.gd           # Cơ chế đạn bay dội tường, phân bổ điểm thưởng bắn trúng
-│   ├── state_recorder.gd   # Bộ ghi nhận quỹ đạo và replay ván đấu
-│   └── ui.gd               # Giao diện HUD tối giản (tim máu, vòng tròn đạn, đồng hồ)
-├── Recordings/             # Thư mục chứa dữ liệu quỹ đạo các ván chơi (.json)
-├── Models/                 # Thư mục chứa mô hình AI sau khi huấn luyện (.pt, .onnx)
+TankArena/
+├── Assets/                          # Sprite, icon xe tăng, tim máu, đạn
+├── Scenes/                          # level.tscn, player.tscn, ui.tscn, game_over.tscn, wall.tscn
+├── Scripts/                         # Mã nguồn GDScript (Godot 4.x)
+│   ├── level.gd                     # Quản lý trận đấu, Auto-Reset RL, CLI overrides, đa bản đồ & timeout động
+│   ├── player.gd                    # Điều khiển xe tăng, Sparring Bot, Self-Play CLI, máu/đạn & thưởng phạt
+│   ├── radar_sensor.gd              # Cảm biến v1 (8 tia) & v2 (16 tia tường World-space + la bàn BFS + đạn áp sát)
+│   ├── path_distance_grid.gd        # Lưới đường đi ngắn nhất BFS tự co giãn theo kích thước map & random spawn tổng quát
+│   ├── reward_profiles.gd           # Hệ sinh thái 8 cơ chế thưởng (LEGACY_V1 → SHAPED_V8)
+│   ├── ai_network_controller.gd     # Giao tiếp TCP Socket hai chiều (State / Action / Reward / Round Result)
+│   ├── bullet.gd                    # Đạn nảy tường, thưởng đặc biệt đạn nảy tường trúng địch (ricochet)
+│   ├── state_recorder.gd            # Ghi nhận & phát lại quỹ đạo (.json)
+│   └── ui.gd                        # Giao diện HUD (máu, đạn, đồng hồ)
+├── Models/                          # Model đã đóng gói (ai_easy.pt, ai_medium.pt, ai_hard.pt, ai_difficulties.json)
+├── Docs/                            # Tài liệu lộ trình, sổ tay nấc train & báo cáo thay đổi
+│   ├── AI_TRAINING_STAGES_AND_REWARDS.md  # Sổ tay chuẩn về 8 Reward Profiles & lộ trình Nấc 0 → Nấc 4
+│   ├── AI_OPTIMIZATION_ROADMAP.md         # Kiến trúc tối ưu thuật toán PPO & không gian quan sát
+│   ├── CHANGE_REPORT.md                   # Báo cáo thay đổi Đợt 1
+│   ├── CHANGE_REPORT_V2.md                # Báo cáo thay đổi Đợt 2 (Discrete Sep + Multi-Env)
+│   └── CHANGE_REPORT_V3.md                # Báo cáo thay đổi Đợt 3 (Nấc 1–4 & Pipeline tự động)
 │
-├── AI/                     # THƯ MỤC HUẤN LUYỆN PYTHON
-│   ├── .gdignore           # Ngăn Godot quét thư mục Python & .venv
-│   ├── .gitignore          # Chặn commit .venv và checkpoint nặng lên Git
-│   ├── requirements.txt    # Danh sách thư viện Python (torch, numpy, onnx)
-│   ├── rl_model.py         # Mạng nơ-ron Actor-Critic PPO (dự đoán di chuyển và bắn)
-│   ├── train_rl.py         # SCRIPT HUẤN LUYỆN CHÍNH (PPO Reinforcement Learning)
-│   ├── play_vs_rl.py       # Server nạp model RL để thi đấu trực tiếp với người chơi
-│   ├── dataset.py          # Module trích xuất 23 đặc trưng (Radar, máu, đạn, địch)
-│   ├── model.py            # Mô hình phụ trợ cho Imitation Learning
-│   ├── train_imitation.py  # Script huấn luyện phụ trợ (Imitation Learning từ JSON)
-│   └── export_onnx.py      # Xuất mô hình sang định dạng chuẩn ONNX
+├── AI/                              # Hệ thống huấn luyện & suy luận Python (PyTorch)
+│   ├── train_rl.py                  # Huấn luyện Multi-Env PPO (Auto-Curriculum, Self-Play Pool, v3 Frame Stacking)
+│   ├── run_training_pipeline.py     # Bộ điều phối tự động chạy nối tiếp Nấc 0 → Nấc 4 (tự chờ cổng, tự resume)
+│   ├── eval_rl.py                   # Kiểm tra hành vi 6 tình huống (--probe_only) & đấu kiểm chuẩn Bot Stage 0..3
+│   ├── play_vs_rl.py                # Server đấu trực tiếp với AI theo độ khó (--difficulty easy|medium|hard)
+│   ├── rl_model.py                  # SeparateDiscreteActorCriticTank (256×256 + LayerNorm), Warm-Start v2→v3, temperature
+│   ├── dataset.py                   # Trích xuất đặc trưng v1 (23), v2 (30), v3 (FrameStacker 90 chiều)
+│   ├── device_utils.py              # Profile tối ưu phần cứng (--profile m1 / rtx4060ti / cpu)
+│   ├── train_imitation.py           # Huấn luyện phụ trợ Imitation Learning từ Recordings/
+│   ├── export_onnx.py               # Xuất mô hình sang ONNX
+│   ├── tests/                       # Bộ kiểm thử đơn vị (26/26 unit tests)
+│   └── requirements.txt             # Thư viện Python (torch, numpy, onnx)
 │
-├── .gitignore              # Cấu hình Git cho toàn bộ dự án
-└── project.godot           # File cấu hình dự án Godot 4.x
+└── project.godot                    # File cấu hình dự án Godot 4.x
 ```
 
 ---
 
-## 🎯 Cơ chế Reinforcement Learning (PPO)
+## 🧠 Kiến trúc & Điểm nổi bật kỹ thuật
 
-Trong chế độ Học tăng cường, mô hình AI **không cần dữ liệu người chơi có sẵn**:
-1. AI tự quan sát môi trường qua **Radar 8 tia**, máu, đạn và góc lệch kẻ địch (Vector 23 chiều).
-2. AI tự ra quyết định di chuyển và bắn đạn dựa trên mạng nơ-ron **Actor-Critic**.
-3. Game tự động chấm điểm thưởng / phạt (**Rewards**) sau mỗi nhịp và tự động **reset ván đấu ngay lập tức** khi có xe bị bắn hạ:
-
-| Hành động trong Game | Điểm thưởng / Phạt (Reward) | Mục đích giáo dục cho AI |
-| :--- | :--- | :--- |
-| **Bắn trúng kẻ địch** | **$+4.0$** | Khuyến khích ngắm chuẩn và xả súng khi có cơ hội |
-| **Đạn nảy dội tường** | **$+0.02$** | Thưởng nhỏ khuyến khích tận dụng góc nảy tường |
-| **Hạ gục đối thủ (Thắng)** | **$+10.0$** | Mục tiêu tối thượng của trận đấu |
-| **Bị trúng đạn** | **$-3.0$** | Học phản xạ né đạn đang bay tới |
-| **Tự bắn trúng bản thân** | **$-3.0$** | Tránh bắn đạn vuông góc vào tường dội lại mình |
-| **Bị hạ gục (Thua)** | **$-10.0$** | Hình phạt tối đa khi cạn máu |
-| **Thời gian trôi qua mỗi bước** | **$-0.005$** | Phạt nhẹ thời gian để tránh AI đứng im một chỗ cắm trại (anti-camping) |
+* **Kiến trúc mạng mặc định (`discrete_sep`):** `SeparateDiscreteActorCriticTank` tách riêng hoàn toàn `actor_backbone` (`256 → 256 + LayerNorm`) và `critic_backbone` (`256 → 256 + LayerNorm`), 9 hướng di chuyển rời rạc (`Categorical(9)`) + bắn (`Bernoulli`), hỗ trợ Action Masking (`--mask_shoot_without_los`) và điều chỉnh `temperature`.
+* **3 thế hệ không gian quan sát:**
+  * `v1` *(23 chiều)*: Radar 8 tia xoay theo xe (giữ tương thích ngược).
+  * `v2` *(30 chiều World-space — mặc định)*: 16 tia quét tường cố định + 6 trạng thái bản thân + 5 trạng thái địch *(tự đổi sang hướng rẽ BFS khi khuất tường `LOS=0`)* + 3 trạng thái đạn nguy hiểm nhất *(có `approaching_speed`)*.
+  * `v3` *(90 chiều — Nấc 3)*: Xếp chồng 3 khung `v2` liên tiếp (`FrameStacker`) giúp đọc vận tốc địch & quỹ đạo đạn nảy, hỗ trợ **Warm-Start bảo toàn 100% hành vi** từ model `v2` (`expand_v2_state_dict_to_v3`).
+* **Multi-Env Vectorized PPO:** Non-blocking TCP (`selectors` + `TCP_NODELAY`) + **Batched Inference** + **Per-Env GAE** + KL Early Stopping (`target_kl=0.02`) + LR/Entropy Annealing + Huber Value Loss + tự khởi chạy nhiều tiến trình Godot `--headless` (`--launch_godot`).
+* **8 cơ chế Reward (`Scripts/reward_profiles.gd`):** Bảo tồn toàn bộ `LEGACY_V1 → SHAPED_V6` *(mặc định)* và mở rộng `SHAPED_V7` *(Nấc 1: thưởng đạn nảy tường `+5.5`, giảm phạt bắn mù khi `ammo ≥ 3`)* + `SHAPED_V8` *(Nấc 2/3 Self-Play: giảm shaping ~40%, tập trung thắng/thua)*.
+* **Lộ trình 5 Nấc tự động (`Nấc 0 → Nấc 4`):**
+  * **Nấc 0:** Vượt tường bằng BFS + bắn thẳng (`SHAPED_V6` + mask bắn + Auto-Curriculum).
+  * **Nấc 1:** Mở khóa bắn đạn nảy tường & giao tranh tay đôi (`SHAPED_V7`, bỏ mask, kiểm chuẩn Bot Stage 3).
+  * **Nấc 2:** **Self-Play + Opponent Pool** (`SHAPED_V8`, 2 xe cùng chạy qua TCP, kho `checkpoints/pool/` bốc 80% bản gần / 20% bản cũ, chống quên bài bằng benchmark định kỳ).
+  * **Nấc 3:** Frame Stacking `v3` (90 chiều) + lưới BFS & spawn tổng quát theo kích thước map + timeout động.
+  * **Nấc 4:** Tự đóng gói 3 độ khó `Easy / Medium / Hard` vào `Models/ai_difficulties.json`.
 
 ---
 
 ## 🛠 Yêu cầu môi trường
 
-1. **Godot Engine**: Phiên bản `4.2+` (khuyên dùng `4.7+`).
-2. **Python**: Phiên bản `3.9+` (tự động nhận diện GPU NVIDIA CUDA để train siêu tốc, có fallback về CPU nếu không có GPU).
+1. **Godot Engine:** Phiên bản `4.2+` (khuyên dùng `4.3+` / `4.6+`).
+2. **Python:** Phiên bản `3.10+` với `PyTorch` và `NumPy`:
+   * **macOS Apple Silicon (M1/M2/M3):** dùng `--profile m1` (tự nhận MPS/CPU, `4 envs @ 6x–12x`).
+   * **PC GPU NVIDIA (RTX 4060 Ti / CUDA):** dùng `--profile rtx4060ti` (TF32 + cuDNN benchmark, `8–12 envs @ 8x–12x`).
 
----
-
-## 📖 Hướng dẫn từng bước từ đầu (Step-by-Step)
-
-### Bước 1: Thiết lập môi trường Python
-
-Mở Terminal (PowerShell hoặc Command Prompt) tại thư mục gốc của dự án:
+### Cài đặt Python
 
 ```bash
-# 1. Di chuyển vào thư mục AI
 cd AI
+python3 -m venv .venv
 
-# 2. Khởi tạo môi trường ảo Python .venv
-python -m venv .venv
-
-# 3. Kích hoạt môi trường ảo:
-# Trên Windows PowerShell:
-.\.venv\Scripts\Activate.ps1
-# (Nếu gặp lỗi ExecutionPolicy, chạy: Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass rồi kích hoạt lại)
-# Trên Command Prompt (cmd):
-.\.venv\Scripts\activate.bat
-# Trên Linux/macOS:
+# macOS / Linux:
 source .venv/bin/activate
+# Windows PowerShell:
+# .\.venv\Scripts\Activate.ps1
 
-# 4. Cài đặt các thư viện cần thiết:
 pip install -r requirements.txt
+# Nếu dùng GPU NVIDIA trên Windows/Linux:
+# pip install torch --index-url https://download.pytorch.org/whl/cu121
 ```
 
-> 💡 **Cài đặt PyTorch tối ưu cho GPU NVIDIA (khuyên dùng trên máy train):**
-> ```bash
-> pip install torch --index-url https://download.pytorch.org/whl/cu121
-> ```
-
 ---
 
-### Bước 2: Bật chế độ AI Network Mode trong Godot
+## 🎮 Chơi ngay với AI (3 mức độ khó — Tốc độ chuẩn `1.0x`)
 
-1. Mở dự án trong **Godot Engine**.
-2. Mở scene `Scenes/level.tscn`.
-3. Nhấp chọn node **`Player2`**.
-4. Trong bảng **Inspector** bên phải (mục *AI & Imitation Mode*):
-   - Đánh dấu tick bật **`Ai Network Mode`**: `ON`.
-   - *(Tuỳ chọn)* Đánh dấu tick **`Show Radar Debug`**: `ON` để quan sát trực tiếp các tia radar quét thời gian thực.
-5. Lưu scene (`Ctrl + S`).
+Mặc định khi bấm Play `Scenes/level.tscn` trong Godot, game chạy ở tốc độ chuẩn **`1.0x`** (`Player 1` do bạn điều khiển bằng `WASD + Space`, `Player 2` do AI điều khiển qua cổng `11000`).
 
----
-
-### Bước 3: Bắt đầu quá trình Huấn luyện Reinforcement Learning (PPO)
-
-1. Mở Terminal trong thư mục `AI` (đã kích hoạt `.venv`), chạy lệnh:
+1. Mở terminal trong thư mục `AI/` và chọn mức độ khó:
    ```bash
-   python train_rl.py --iterations 200 --rollout_steps 1024
+   cd AI
+   python3 play_vs_rl.py --difficulty easy    # Dễ (Nấc 0, stochastic temp=1.3)
+   python3 play_vs_rl.py --difficulty medium  # Trung bình (Nấc 1, biết bắn nảy tường & né đạn)
+   python3 play_vs_rl.py --difficulty hard    # Khó (Nấc 2/3 Self-Play, deterministic)
    ```
-   *(Terminal sẽ báo: `[*] Đang lắng nghe tại 127.0.0.1:11000 ... Đang chờ Godot kết nối...`)*
-
-2. Trong **Godot**, bấm **Play** (`F5`):
-   - Game sẽ tự động kết nối sang Python Server qua Socket TCP.
-   - Bạn có thể cầm Player 1 (WASD + Space) đấu với Player 2 để AI học từ phản xạ của bạn, hoặc để cả 2 xe tự tương tác.
-   - **Tự động lặp lại liên tục (Auto-Reset):** Mỗi khi có xe hết máu, ván đấu tự động khởi động lại sau 0.05 giây mà không cần bấm nút nào.
-   - Python sẽ liên tục thu thập hàng nghìn bước tương tác, tối ưu hóa mạng Actor-Critic và in nhật ký tiến độ:
-     ```text
-     [Iter 001/200] Steps: 001024 | Ván: 004 | Điểm TB:  -2.45 | P-Loss: 0.0312 | V-Loss: 1.2410
-     [Iter 015/200] Steps: 015360 | Ván: 048 | Điểm TB:  +6.80 | P-Loss: -0.0124 | V-Loss: 0.3204 ★ Lưu tốt nhất!
-     ```
-3. Mô hình có điểm số tốt nhất sẽ tự động được lưu tại:
-   - Checkpoint: `AI/checkpoints/best_rl_model.pt`
-   - File model sẵn sàng cho game: `Models/tank_rl_model.pt`
+   *(Hoặc truyền trực tiếp file bất kỳ: `python3 play_vs_rl.py --weights checkpoints/best_rl_stage2.pt`)*
+2. Mở dự án bằng **Godot Engine**, chạy scene `Scenes/level.tscn` (`F5`) và chiến đấu!
 
 ---
 
-### Bước 4: Thi đấu trực tiếp với AI đã train (Inference Mode)
+## 🏋️ Huấn luyện AI (Multi-Env PPO & Pipeline tự động)
 
-Sau khi quá trình huấn luyện hoàn thành, để thi đấu trực tiếp với mô hình AI thông minh nhất:
-
-1. Chạy lệnh:
-   ```bash
-   python play_vs_rl.py
-   ```
-2. Trong Godot, bấm `F5`:
-   - Bạn cầm Player 1 (WASD + Space).
-   - **Player 2 sẽ do mô hình PPO vừa được huấn luyện điều khiển hoàn toàn tự động theo chính sách tất định (deterministic)!**
-
----
-
-### Bước 5 (Tuỳ chọn): Xuất ra định dạng ONNX
-
-Nếu muốn đóng gói mô hình sang định dạng ONNX chuẩn:
+### Cách 1: Chạy Nấc 0 nền tảng (0 → 300 vòng)
 ```bash
-python export_onnx.py
+cd AI
+# MacBook Air M1 (4 env ngầm @ 16x — thêm --watch_one nếu muốn mở 1 cửa sổ xem trực tiếp):
+python3 train_rl.py --profile m1 --launch_godot --num_envs 4 --time_scale 16.0 \
+  --mask_shoot_without_los --auto_curriculum --iterations 300 \
+  --save_path checkpoints/best_rl_sep.pt
 ```
-File `Models/tank_model.onnx` sẽ được tạo ra.
 
----
-
-## 📌 Hướng dẫn Push lên GitHub
-
-Repository đã được cấu hình `.gitignore` đầy đủ để bỏ qua thư mục `.venv/` và các file tạm:
+### Cách 2: Chạy tự động toàn bộ chuỗi sau Nấc 0 (Nấc 1 → Nấc 4)
+Pipeline sẽ tự hậu kiểm Nấc 0, chạy Nấc 1 (`SHAPED_V7`), Nấc 2 (`SHAPED_V8` Self-Play + Pool), Nấc 3 (`v3` 90 chiều) và tự đóng gói Nấc 4 ra `Models/ai_difficulties.json` *(có lưu trạng thái tại `AI/checkpoints/pipeline_state.json` để tự resume nếu gián đoạn)*:
 
 ```bash
-git add .
-git commit -m "feat: switch to PPO reinforcement learning system"
-git push origin main
+cd AI
+# Xem trước kế hoạch & lệnh (không chạy train):
+python3 run_training_pipeline.py --profile m1 --num_envs 4 --dry_run
+
+# Chạy tự động trên MacBook Air M1 (tự đợi cổng 11000 trống nếu Nấc 0 đang chạy):
+python3 run_training_pipeline.py --profile m1 --num_envs 4 --time_scale 12.0 \
+  --stage2_time_scale 10.0 --wait_for_port 11000
+
+# Chạy tự động trên PC RTX 4060 Ti:
+python run_training_pipeline.py --profile rtx4060ti --num_envs 12 --time_scale 12.0 \
+  --stage2_time_scale 10.0 --godot_bin "C:\Path\To\Godot_v4.exe" --wait_for_port 11000
 ```
-Người nhận chỉ cần clone về, làm theo **Bước 1** và **Bước 3** là có thể bắt đầu huấn luyện ngay trên máy của họ!
+
+---
+
+## 🧪 Đánh giá Model & Kiểm thử đơn vị
+
+```bash
+# 1. Chạy toàn bộ 26 unit tests (từ thư mục gốc TankArena):
+python3 -m unittest discover -s AI/tests -v
+
+# 2. Kiểm tra nhanh 6 tình huống hành vi (không cần mở Godot):
+cd AI
+python3 eval_rl.py --weights checkpoints/best_rl_stage2.pt --probe_only
+
+# 3. Đấu kiểm chuẩn 30 ván thực tế (Godot headless) trước Bot Stage 3:
+python3 eval_rl.py --weights checkpoints/best_rl_stage2.pt --stage 3 --episodes 30
+```
+
+---
+
+## 📚 Tài liệu chi tiết
+
+* [Docs/AI_TRAINING_STAGES_AND_REWARDS.md](Docs/AI_TRAINING_STAGES_AND_REWARDS.md) — Bảng đối chiếu 8 Reward Profiles (`V1 → V8`), lộ trình Nấc 0 → Nấc 4 và bảng lệnh đầy đủ.
+* [Docs/AI_OPTIMIZATION_ROADMAP.md](Docs/AI_OPTIMIZATION_ROADMAP.md) — Phân tích kỹ thuật không gian quan sát, Reward Shaping & PPO.
+* [Docs/CHANGE_REPORT_V3.md](Docs/CHANGE_REPORT_V3.md) — Báo cáo chi tiết đợt nâng cấp mới nhất (Nấc 1–4 & Pipeline tự động).
+
+---
+
+## 📌 Ghi chú Git
+
+```bash
+git status
+git add <files>
+git commit -m "feat: <mô tả ngắn gọn thay đổi>"
+git push origin master
+```
