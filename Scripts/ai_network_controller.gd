@@ -16,9 +16,22 @@ var is_connected_to_server: bool = false
 var send_timer: float = 0.0
 var reconnect_timer: float = 0.0
 var rx_buffer: String = ""
+var _prev_effective_dist: float = -1.0
+var _prev_pos: Vector2 = Vector2.ZERO
+var _has_prev_pos: bool = false
+var _passed_wall_1: bool = false
+var _passed_wall_2: bool = false
+var _saw_enemy_los: bool = false
 
 # Lưu hành động mới nhất nhận được từ Python
 var current_action: Dictionary = {"move_x": 0.0, "move_y": 0.0, "shoot": false}
+
+func reset_shaping_state() -> void:
+	_prev_effective_dist = -1.0
+	_has_prev_pos = false
+	_passed_wall_1 = false
+	_passed_wall_2 = false
+	_saw_enemy_los = false
 
 func _ready() -> void:
 	if get_parent() is Player:
@@ -84,9 +97,14 @@ func _send_state_to_python(is_terminal: bool) -> void:
 	var radar_info = player.radar_sensor.scan(player) if player.radar_sensor else {}
 	
 	# Thu thập điểm thưởng tích lũy trong tick này
+	var cfg = RewardProfiles.get_config()
 	var step_reward: float = player.get_and_reset_reward()
 	if not is_terminal:
-		step_reward -= 0.005 # Small time penalty để khuyến khích AI chủ động tấn công
+		step_reward += cfg.time_penalty
+		if cfg.use_shaping:
+			step_reward += _compute_shaping_reward(cfg)
+	else:
+		reset_shaping_state()
 		
 	var packet = {
 		"state": {
@@ -113,6 +131,104 @@ func send_terminal_step() -> void:
 	if is_connected_to_server and player:
 		_send_state_to_python(true)
 
+func _compute_shaping_reward(cfg: Dictionary) -> float:
+	var shaping: float = 0.0
+
+	# Tìm kẻ địch gần nhất còn sống
+	var enemy: Player = null
+	var min_dist: float = INF
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Player and node != player and not node.is_dead:
+			var d = player.global_position.distance_to(node.global_position)
+			if d < min_dist:
+				min_dist = d
+				enemy = node
+
+	# 1. Potential-based approach reward (chỉ tính ngoài tầm giao tranh > combat_range_px)
+	# Khi đã ở trong tầm <= 250px, AI tự do lách ngang hoặc lùi né đạn mà không bị trừ điểm
+	var enemy_has_los: bool = false
+	var checked_los: bool = false
+	if enemy:
+		var dist_for_shaping = min_dist
+		if cfg.get("use_path_distance", false):
+			var level = get_tree().current_scene
+			if level and level.has_method("get_path_distance_px"):
+				var use_smooth = bool(cfg.get("smooth_path_distance", false))
+				dist_for_shaping = level.get_path_distance_px(player.global_position, enemy.global_position, use_smooth)
+
+		var effective_dist = max(dist_for_shaping, float(cfg.approach_combat_range_px))
+		if _prev_effective_dist >= 0.0:
+			shaping += (_prev_effective_dist - effective_dist) * float(cfg.approach_reward_per_px)
+		_prev_effective_dist = effective_dist
+
+		# 2. Thưởng nhẹ khi nòng súng ngắm hướng về phía kẻ địch (V6: chỉ thưởng khi đang có LOS)
+		var angle_to_enemy = (enemy.global_position - player.global_position).angle()
+		if abs(angle_difference(player.rotation, angle_to_enemy)) <= float(cfg.aim_angle_threshold_rad):
+			var allow_aim = true
+			if cfg.get("aim_requires_los", false):
+				enemy_has_los = _has_line_of_sight(enemy)
+				checked_los = true
+				allow_aim = enemy_has_los
+			if allow_aim:
+				shaping += float(cfg.aim_reward)
+
+	# 3. Phạt nhẹ khi đứng yên / kẹt tường
+	if _has_prev_pos:
+		if player.global_position.distance_to(_prev_pos) < float(cfg.stuck_move_threshold_px):
+			shaping += float(cfg.stuck_penalty)
+	_prev_pos = player.global_position
+	_has_prev_pos = true
+
+	# 4. Cột mốc vượt tường 1 lần/ván (SHAPED_V3 / V4)
+	if cfg.get("use_wall_milestones", false):
+		if player.player_id == 2:
+			if not _passed_wall_1 and player.global_position.x < 840.0:
+				_passed_wall_1 = true
+				shaping += float(cfg.wall_1_milestone_reward)
+			if not _passed_wall_2 and player.global_position.x < 380.0:
+				_passed_wall_2 = true
+				shaping += float(cfg.wall_2_milestone_reward)
+		else:
+			if not _passed_wall_1 and player.global_position.x > 420.0:
+				_passed_wall_1 = true
+				shaping += float(cfg.wall_1_milestone_reward)
+			if not _passed_wall_2 and player.global_position.x > 880.0:
+				_passed_wall_2 = true
+				shaping += float(cfg.wall_2_milestone_reward)
+
+	# 5. Thưởng 1 lần/ván khi lần đầu có tầm nhìn thẳng tới địch (LOS - V3/V4/V5/V6)
+	var los_bonus = float(cfg.get("first_los_reward", 0.0))
+	if los_bonus != 0.0 and enemy and not _saw_enemy_los:
+		if not checked_los:
+			enemy_has_los = _has_line_of_sight(enemy)
+		if enemy_has_los:
+			_saw_enemy_los = true
+			shaping += los_bonus
+
+	# 6. Phạt mỗi bước đang ủi sát vào tường (V3/V4/V5)
+	var wall_pen = float(cfg.get("wall_collision_penalty", 0.0))
+	if wall_pen != 0.0 and _is_touching_wall():
+		shaping += wall_pen
+
+	return shaping
+
+func _has_line_of_sight(enemy: Player) -> bool:
+	var space_state = player.get_world_2d().direct_space_state
+	var query = PhysicsRayQueryParameters2D.create(player.global_position, enemy.global_position)
+	query.collision_mask = 2 # Layer 2: Wall and Border
+	query.exclude = [player.get_rid(), enemy.get_rid()]
+	var hit = space_state.intersect_ray(query)
+	return hit.is_empty()
+
+func _is_touching_wall() -> bool:
+	for i in range(player.get_slide_collision_count()):
+		var col = player.get_slide_collision(i)
+		if col:
+			var collider = col.get_collider()
+			if collider and not collider.has_method("take_damage"):
+				return true
+	return false
+
 func _receive_actions_from_python() -> void:
 	var available_bytes = tcp.get_available_bytes()
 	if available_bytes <= 0:
@@ -137,8 +253,37 @@ func _receive_actions_from_python() -> void:
 		var json = JSON.new()
 		if json.parse(line) == OK and json.data is Dictionary:
 			current_action = json.data
+			if current_action.has("curriculum_stage"):
+				var level = get_tree().current_scene
+				if level and level.has_method("apply_curriculum_stage"):
+					level.apply_curriculum_stage(int(current_action["curriculum_stage"]))
 			if current_action.get("shoot", false):
+				var had_ammo = player.current_ammo > 0
 				player.shoot()
+				if had_ammo:
+					_apply_shooting_reward()
+
+func _apply_shooting_reward() -> void:
+	var cfg = RewardProfiles.get_config()
+	if not cfg.get("use_purposeful_shooting", false):
+		return
+
+	var enemy: Player = null
+	var min_dist: float = INF
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Player and node != player and not node.is_dead:
+			var d = player.global_position.distance_to(node.global_position)
+			if d < min_dist:
+				min_dist = d
+				enemy = node
+
+	if enemy and _has_line_of_sight(enemy):
+		var angle_to_enemy = (enemy.global_position - player.global_position).angle()
+		if abs(angle_difference(player.rotation, angle_to_enemy)) <= float(cfg.aim_angle_threshold_rad):
+			player.add_reward(float(cfg.aimed_shot_reward))
+			return
+
+	player.add_reward(float(cfg.blind_shot_penalty))
 
 func _apply_ai_action(delta: float) -> void:
 	var move_x = float(current_action.get("move_x", 0.0))

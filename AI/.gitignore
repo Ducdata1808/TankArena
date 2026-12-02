@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 *.pt
 *.pth
+!checkpoints/best_model.pt
+!checkpoints/best_rl_model.pt
+!checkpoints/best_rl_v5.pt
+!checkpoints/best_rl_v6.pt

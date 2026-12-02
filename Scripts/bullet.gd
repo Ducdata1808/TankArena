@@ -13,6 +13,7 @@ var direction: Vector2 = Vector2.RIGHT
 var bounces: int = 0
 var time_alive: float = 0.0
 var shooter: Node2D = null
+var _has_hit: bool = false
 
 @onready var hit_area: Area2D = $HitArea
 @onready var visual: Node2D = $Visual
@@ -35,6 +36,9 @@ func _ready() -> void:
 		hit_area.body_entered.connect(_on_hit_area_body_entered)
 
 func _physics_process(delta: float) -> void:
+	if _has_hit:
+		return
+
 	time_alive += delta
 	if time_alive >= max_lifetime:
 		queue_free()
@@ -43,19 +47,14 @@ func _physics_process(delta: float) -> void:
 	var collision = move_and_collide(velocity * delta)
 	if collision:
 		var collider = collision.get_collider()
+		var cfg = RewardProfiles.get_config()
 		
 		# If colliding with a player
 		if collider and collider.has_method("take_damage"):
 			if collider == shooter and bounces == 0:
 				pass # Ignore shooter before first bounce
 			else:
-				if shooter and shooter.has_method("add_reward"):
-					if collider != shooter:
-						shooter.add_reward(4.0)
-					else:
-						shooter.add_reward(-3.0)
-				collider.take_damage(1)
-				queue_free()
+				_handle_player_hit(collider, cfg)
 				return
 		
 		# Otherwise it bounced off a wall
@@ -64,8 +63,8 @@ func _physics_process(delta: float) -> void:
 		global_position += normal * 2.0
 		bounces += 1
 		
-		if shooter and shooter.has_method("add_reward"):
-			shooter.add_reward(0.02)
+		if cfg.wall_bounce != 0.0 and shooter and shooter.has_method("add_reward"):
+			shooter.add_reward(cfg.wall_bounce)
 		
 		# After first bounce, bullet can now damage its own shooter
 		if shooter and shooter is CollisionObject2D:
@@ -76,13 +75,19 @@ func _physics_process(delta: float) -> void:
 			return
 
 func _on_hit_area_body_entered(body: Node2D) -> void:
+	if _has_hit:
+		return
 	if body and body.has_method("take_damage"):
 		if body == shooter and bounces == 0:
 			return # Ignore shooter before first bounce
-		if shooter and shooter.has_method("add_reward"):
-			if body != shooter:
-				shooter.add_reward(4.0)
-			else:
-				shooter.add_reward(-3.0)
-		body.take_damage(1)
-		queue_free()
+		_handle_player_hit(body, RewardProfiles.get_config())
+
+func _handle_player_hit(target: Node2D, cfg: Dictionary) -> void:
+	_has_hit = true
+	if shooter and shooter.has_method("add_reward"):
+		if target != shooter:
+			shooter.add_reward(cfg.hit_enemy)
+		elif cfg.self_hit_extra_penalty != 0.0:
+			shooter.add_reward(cfg.self_hit_extra_penalty)
+	target.take_damage(1)
+	queue_free()

@@ -31,6 +31,9 @@ var ammo_regen_timer: float = 0.0
 @export var imitation_mode: bool = false # Enable to replay movements from JSON file
 @export var imitation_file_path: String = "" # Path to replay file (leave empty for default)
 @export var ai_network_mode: bool = false # Enable to connect to local Python AI server via TCP Socket
+@export var sparring_bot_mode: bool = false # Bot luật cứng (quân xanh) để train RL giai đoạn 2 (mặc định TẮT)
+@export var sparring_bot_shoot_enabled: bool = true # Cho phép bot quân xanh bắn trả
+@export_range(0.3, 3.0, 0.1) var sparring_bot_shoot_interval: float = 0.9 # Chu kỳ bắn của bot quân xanh (giây)
 @export var recording_enabled: bool = true # Auto-record trajectory when not in imitation mode
 @export var auto_save_on_game_over: bool = true
 @export var show_radar_debug: bool = false # Draw radar rays on screen
@@ -40,6 +43,9 @@ var state_recorder: StateRecorder = null
 var network_controller: AINetworkController = null
 var _wants_to_shoot_this_tick: bool = false
 var accumulated_reward: float = 0.0
+var _bot_move_dir: Vector2 = Vector2.RIGHT
+var _bot_dir_timer: float = 0.0
+var _bot_shoot_timer: float = 0.0
 
 func add_reward(amount: float) -> void:
 	accumulated_reward += amount
@@ -107,6 +113,8 @@ func _setup_radar_and_recorder() -> void:
 			imitation_mode = false
 			if recording_enabled:
 				state_recorder.start_recording()
+	elif sparring_bot_mode:
+		print("[%s] Sparring Bot Mode ENABLED (shoot=%s, interval=%.1fs)." % [player_name, str(sparring_bot_shoot_enabled), sparring_bot_shoot_interval])
 	elif recording_enabled:
 		state_recorder.start_recording()
 
@@ -146,6 +154,9 @@ func _physics_process(delta: float) -> void:
 		input_dir = action.input_dir
 		if action.shoot:
 			shoot()
+	elif sparring_bot_mode:
+		# SPARRING BOT MODE: Bot luật cứng di chuyển & bắn trả để train RL giai đoạn 2
+		input_dir = _get_sparring_bot_dir(delta)
 	else:
 		# NORMAL HUMAN INPUT MODE
 		input_dir = _get_human_input_dir()
@@ -156,6 +167,48 @@ func _physics_process(delta: float) -> void:
 			_wants_to_shoot_this_tick = false
 			
 	_apply_movement(input_dir, delta)
+
+func _get_sparring_bot_dir(delta: float) -> Vector2:
+	var enemy: Player = null
+	var min_dist: float = INF
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Player and node != self and not node.is_dead:
+			var d = global_position.distance_to(node.global_position)
+			if d < min_dist:
+				min_dist = d
+				enemy = node
+
+	_bot_dir_timer -= delta
+	_bot_shoot_timer = max(0.0, _bot_shoot_timer - delta)
+
+	# Đổi hướng định kỳ hoặc khi chạm tường để tránh kẹt
+	if _bot_dir_timer <= 0.0 or get_slide_collision_count() > 0:
+		_bot_dir_timer = randf_range(0.6, 1.5)
+		if enemy:
+			var to_enemy = (enemy.global_position - global_position).normalized()
+			if min_dist > 340.0:
+				# Tiến về phía địch kèm góc lệch ngẫu nhiên để né tường
+				_bot_move_dir = to_enemy.rotated(randf_range(-0.7, 0.7))
+			elif min_dist < 180.0:
+				# Giữ khoảng cách / lách ngang
+				var side = -1.0 if randf() < 0.5 else 1.0
+				_bot_move_dir = to_enemy.rotated(side * randf_range(1.2, 2.2))
+			else:
+				# Lượn ngang quanh tầm bắn
+				var side = -1.0 if randf() < 0.5 else 1.0
+				_bot_move_dir = to_enemy.rotated(side * randf_range(0.6, 1.4))
+		else:
+			_bot_move_dir = Vector2.from_angle(randf_range(-PI, PI))
+
+	# Bắn trả khi nòng đang hướng tương đối về phía địch
+	if enemy and sparring_bot_shoot_enabled and _bot_shoot_timer <= 0.0 and current_ammo > 0:
+		var angle_to_enemy = (enemy.global_position - global_position).angle()
+		var angle_diff = abs(angle_difference(rotation, angle_to_enemy))
+		if angle_diff <= 0.4:
+			shoot()
+			_bot_shoot_timer = sparring_bot_shoot_interval
+
+	return _bot_move_dir
 
 func _get_human_input_dir() -> Vector2:
 	var dir: Vector2 = Vector2.ZERO
