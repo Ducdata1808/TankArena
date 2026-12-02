@@ -171,6 +171,40 @@ class Stage1To3Tests(unittest.TestCase):
             self.assertEqual(obs2.shape, (FEATURE_DIM_V2,))
             self.assertEqual(obs3.shape, (FEATURE_DIM_V3,))
 
+    def test_opponent_pool_sorts_seed_before_iter_chronologically(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pool_mgr = OpponentPoolManager(tmpdir, device=torch.device("cpu"))
+            # Tạo 2 bản hạt giống và các bản iter (kể cả mốc 10000 > 9999)
+            names = [
+                "pool_iter_0810.pt",
+                "pool_seed_0300_n1.pt",
+                "pool_iter_1110.pt",
+                "pool_seed_0000_n0.pt",
+                "pool_iter_0560.pt",
+                "pool_iter_10000.pt",
+            ]
+            for name in names:
+                with open(os.path.join(tmpdir, name), "wb") as f:
+                    f.write(b"stub")
+
+            ordered = [os.path.basename(p) for p in pool_mgr.list_checkpoints()]
+            self.assertEqual(
+                ordered,
+                [
+                    "pool_seed_0000_n0.pt",
+                    "pool_seed_0300_n1.pt",
+                    "pool_iter_0560.pt",
+                    "pool_iter_0810.pt",
+                    "pool_iter_1110.pt",
+                    "pool_iter_10000.pt",
+                ],
+            )
+            # Khi recent_prob=1.0, chỉ chọn trong nhóm iter mới nhất (không bao giờ bốc pool_seed_*)
+            rng = random.Random(7)
+            for _ in range(30):
+                picked = os.path.basename(pool_mgr.sample_checkpoint_path(recent_prob=1.0, rng=rng))
+                self.assertIn(picked, ("pool_iter_1110.pt", "pool_iter_10000.pt"))
+
 
 class Stage4AndPipelineTests(unittest.TestCase):
     def test_behavioral_probe_and_temperature(self):

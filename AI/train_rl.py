@@ -10,6 +10,7 @@ Hỗ trợ đầy đủ Nấc 0 -> Nấc 3:
 """
 
 import os
+import re
 import sys
 import time
 import glob
@@ -137,11 +138,23 @@ class OpponentPoolManager:
         self._cache: OrderedDict[str, OpponentModelEntry] = OrderedDict()
         os.makedirs(self.pool_dir, exist_ok=True)
 
+    @staticmethod
+    def _checkpoint_sort_key(path: str):
+        name = os.path.basename(path)
+        mtime = os.path.getmtime(path) if os.path.exists(path) else 0.0
+        seed_match = re.match(r"^pool_seed_(\d+)", name)
+        if seed_match:
+            return (0, int(seed_match.group(1)), mtime, name)
+        iter_match = re.match(r"^pool_iter_(\d+)", name)
+        if iter_match:
+            return (1, int(iter_match.group(1)), mtime, name)
+        return (2, mtime, 0.0, name)
+
     def list_checkpoints(self) -> List[str]:
         if not os.path.isdir(self.pool_dir):
             return []
         paths = glob.glob(os.path.join(self.pool_dir, "*.pt"))
-        paths.sort(key=lambda p: (os.path.basename(p), os.path.getmtime(p)))
+        paths.sort(key=self._checkpoint_sort_key)
         return paths
 
     def sample_checkpoint_path(self, recent_prob: float = 0.8, rng: Optional[random.Random] = None) -> Optional[str]:

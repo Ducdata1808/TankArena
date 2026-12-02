@@ -5,8 +5,8 @@ class_name Level
 @onready var p2: Player = $Player2
 @onready var ui: CanvasLayer = $UI
 
-@export var enable_training_speedup: bool = true
-@export_range(1.0, 12.0, 0.5) var training_time_scale: float = 5.0
+@export var enable_training_speedup: bool = false
+@export_range(1.0, 12.0, 0.5) var training_time_scale: float = 1.0
 @export var reward_profile: RewardProfiles.Profile = RewardProfiles.Profile.SHAPED_V6
 @export_range(0.0, 120.0, 1.0) var max_rl_round_time_sec: float = 60.0
 @export var randomize_spawn_in_rl: bool = true
@@ -67,8 +67,12 @@ func _apply_cli_overrides() -> void:
 	for arg in user_args:
 		if arg.begins_with("--time-scale="):
 			var val = float(arg.get_slice("=", 1))
-			if val >= 1.0:
+			if val > 1.0:
+				enable_training_speedup = true
 				training_time_scale = clamp(val, 1.0, 16.0)
+			else:
+				enable_training_speedup = false
+				training_time_scale = 1.0
 		elif arg.begins_with("--seed="):
 			var s = int(arg.get_slice("=", 1))
 			seed(s)
