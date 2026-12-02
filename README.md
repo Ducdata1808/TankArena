@@ -22,6 +22,7 @@ TankArena/
 │   └── ui.gd                        # Giao diện HUD (máu, đạn, đồng hồ)
 ├── Models/                          # Model đã đóng gói (ai_easy.pt, ai_medium.pt, ai_hard.pt, ai_difficulties.json)
 ├── Docs/                            # Tài liệu lộ trình, sổ tay nấc train & báo cáo thay đổi
+│   ├── HUONG_PHAT_TRIEN.md                # Hướng phát triển dự án (MARL, Giải đấu LLM Local & phân công 2 máy)
 │   ├── AI_TRAINING_STAGES_AND_REWARDS.md  # Sổ tay chuẩn về 8 Reward Profiles & lộ trình Nấc 0 → Nấc 4
 │   ├── AI_OPTIMIZATION_ROADMAP.md         # Kiến trúc tối ưu thuật toán PPO & không gian quan sát
 │   ├── CHANGE_REPORT.md                   # Báo cáo thay đổi Đợt 1
@@ -185,6 +186,7 @@ python3 eval_rl.py --weights checkpoints/best_rl_stage2.pt --stage 3 --episodes 
 
 ## 📚 Tài liệu chi tiết
 
+* [Docs/HUONG_PHAT_TRIEN.md](Docs/HUONG_PHAT_TRIEN.md) — Kế hoạch phát triển tiếp theo: MARL (League/Elo/2v2), Giải đấu LLM Local (Ollama) & phân công Mac Air M1 / PC RTX 4060 Ti.
 * [Docs/AI_TRAINING_STAGES_AND_REWARDS.md](Docs/AI_TRAINING_STAGES_AND_REWARDS.md) — Bảng đối chiếu 8 Reward Profiles (`V1 → V8`), lộ trình Nấc 0 → Nấc 4 và bảng lệnh đầy đủ.
 * [Docs/AI_OPTIMIZATION_ROADMAP.md](Docs/AI_OPTIMIZATION_ROADMAP.md) — Phân tích kỹ thuật không gian quan sát, Reward Shaping & PPO.
 * [Docs/CHANGE_REPORT_V3.md](Docs/CHANGE_REPORT_V3.md) — Báo cáo chi tiết đợt nâng cấp mới nhất (Nấc 1–4 & Pipeline tự động).
