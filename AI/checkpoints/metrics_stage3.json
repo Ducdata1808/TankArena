@@ -1,0 +1,20 @@
+{
+  "final_iteration": 1110,
+  "iterations_completed": 300,
+  "total_env_steps": 308195,
+  "total_episodes": 7606,
+  "best_mean_reward": 2.296,
+  "final_mean_reward": -0.648,
+  "win_rate": 0.5,
+  "loss_rate": 0.42,
+  "timeout_rate": 0.08,
+  "curriculum_stage": 1,
+  "obs_version": "v3",
+  "frame_stack": 3,
+  "action_mode": "discrete_sep",
+  "reward_profile": "SHAPED_V8",
+  "self_play": true,
+  "save_path": "/Users/giabao/Desktop/GitHub/TankArena/AI/checkpoints/best_rl_stage3.pt",
+  "latest_path": "/Users/giabao/Desktop/GitHub/TankArena/AI/checkpoints/best_rl_stage3_latest.pt",
+  "elapsed_sec": 1289.2
+}

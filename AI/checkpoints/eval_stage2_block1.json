@@ -1,0 +1,81 @@
+{
+  "weights": "/Users/giabao/Desktop/GitHub/TankArena/AI/checkpoints/best_rl_stage2_latest.pt",
+  "obs_version": "v2",
+  "action_mode": "discrete_sep",
+  "hidden_dim": 256,
+  "frame_stack": 1,
+  "checkpoint_metadata": {
+    "iteration": 810,
+    "mean_reward": -4.42488,
+    "win_rate": 0.44,
+    "curriculum_stage": 1,
+    "reward_profile": "SHAPED_V8",
+    "self_play": true
+  },
+  "behavioral_probe": {
+    "supported": true,
+    "unique_4dir_responses": 3,
+    "mean_los_aim_shoot_prob": 0.7222,
+    "no_los_shoot_prob": 0.799,
+    "meets_stage0_target": false,
+    "passed": true,
+    "scenarios": [
+      {
+        "scenario": "enemy_right_los",
+        "move_x": 0.707,
+        "move_y": 0.707,
+        "shoot_prob": 0.8123,
+        "value": -2.124
+      },
+      {
+        "scenario": "enemy_left_los",
+        "move_x": -0.707,
+        "move_y": 0.707,
+        "shoot_prob": 0.5689,
+        "value": -2.332
+      },
+      {
+        "scenario": "enemy_down_los",
+        "move_x": -0.707,
+        "move_y": 0.707,
+        "shoot_prob": 0.7291,
+        "value": -2.307
+      },
+      {
+        "scenario": "enemy_up_los",
+        "move_x": 0.0,
+        "move_y": -1.0,
+        "shoot_prob": 0.7785,
+        "value": -2.17
+      },
+      {
+        "scenario": "enemy_behind_wall_nav",
+        "move_x": 0.707,
+        "move_y": -0.707,
+        "shoot_prob": 0.799,
+        "value": -0.899
+      },
+      {
+        "scenario": "combat_under_fire",
+        "move_x": 0.707,
+        "move_y": 0.707,
+        "shoot_prob": 0.6257,
+        "value": -3.039
+      }
+    ]
+  },
+  "live_eval": {
+    "weights": "/Users/giabao/Desktop/GitHub/TankArena/AI/checkpoints/best_rl_stage2_latest.pt",
+    "stage": 3,
+    "episodes_completed": 30,
+    "wins": 24,
+    "losses": 6,
+    "timeouts": 0,
+    "win_rate": 0.8,
+    "loss_rate": 0.2,
+    "timeout_rate": 0.0,
+    "mean_reward": 4.409,
+    "avg_steps": 34.1,
+    "elapsed_sec": 4.8
+  }
+}
