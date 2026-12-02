@@ -77,18 +77,17 @@ class ActorCriticTank(nn.Module):
         else:
             move_action = move_dist.sample()
             shoot_action = shoot_dist.sample()
-            
-        # Kẹp giá trị di chuyển trong [-1.0, 1.0]
-        move_action = torch.clamp(move_action, -1.0, 1.0)
-        
-        # Tính tổng log probability cho cả move và shoot
+
+        # Tính tổng log probability trên raw action (chưa clamp) để khớp chính xác
+        # với phân phối Normal trong evaluate_actions() khi cập nhật PPO.
+        # Việc kẹp [-1.0, 1.0] chỉ thực hiện khi gửi lệnh điều khiển sang Godot.
         move_log_prob = move_dist.log_prob(move_action).sum(dim=-1)
         shoot_log_prob = shoot_dist.log_prob(shoot_action).squeeze(-1)
         total_log_prob = move_log_prob + shoot_log_prob
-        
+
         # Ghép thành vector action tổng hợp (move_x, move_y, shoot)
         combined_action = torch.cat([move_action, shoot_action], dim=-1)
-        
+
         return combined_action, total_log_prob, value.squeeze(-1)
 
     def evaluate_actions(self, states: torch.Tensor, actions: torch.Tensor):
