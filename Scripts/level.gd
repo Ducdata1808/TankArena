@@ -13,6 +13,7 @@ class_name Level
 @export var use_general_random_spawn: bool = false
 @export var use_dynamic_round_timeout: bool = false
 @export var auto_curriculum_enabled: bool = false
+@export var show_game_over_when_playing: bool = false
 
 var p1_spawn_pos = Vector2(120, 120)
 var p1_spawn_rot = 0.785398
@@ -31,6 +32,7 @@ var _current_curriculum_stage: int = -1
 var _self_play_mode: bool = false
 
 func _ready() -> void:
+	## Khởi tạo bản đồ, đọc tham số CLI, lưu vị trí spawn và áp dụng tốc độ huấn luyện.
 	_apply_cli_overrides()
 	arena_size = _detect_arena_size()
 	_active_round_time_limit = max_rl_round_time_sec
@@ -55,6 +57,7 @@ func _ready() -> void:
 	_apply_training_speedup()
 
 func _detect_arena_size() -> Vector2:
+	## Tự động phát hiện kích thước sân đấu dựa trên node Background.
 	var bg = get_node_or_null("Background")
 	if bg and bg is Control:
 		var sz = Vector2(bg.size.x * abs(bg.scale.x), bg.size.y * abs(bg.scale.y))
@@ -63,6 +66,7 @@ func _detect_arena_size() -> Vector2:
 	return Vector2(1280.0, 720.0)
 
 func _apply_cli_overrides() -> void:
+	## Đọc và áp dụng các cờ cấu hình truyền từ dòng lệnh (--time-scale, --self-play, --seed...).
 	var user_args = OS.get_cmdline_user_args()
 	for arg in user_args:
 		if arg.begins_with("--time-scale="):
@@ -93,10 +97,12 @@ func _apply_cli_overrides() -> void:
 			use_general_random_spawn = true
 
 func _exit_tree() -> void:
+	## Khôi phục tốc độ thời gian mặc định (1.0) khi thoát khỏi scene.
 	Engine.time_scale = 1.0
 	Engine.max_physics_steps_per_frame = 8
 
 func _physics_process(delta: float) -> void:
+	## Đếm thời gian ván đấu RL và xử lý hết giờ (timeout).
 	# Xây lưới BFS trên physics tick đầu tiên để đảm bảo toàn bộ collider tường đã sẵn sàng
 	if not _path_grid_ready:
 		_path_grid.build_from_world(get_world_2d().direct_space_state, 18.0, arena_size)
@@ -113,16 +119,19 @@ func _physics_process(delta: float) -> void:
 		_on_rl_round_timeout()
 
 func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = false) -> float:
+	## Tính khoảng cách đường đi ngắn nhất (BFS) giữa hai điểm trên bản đồ.
 	if not _path_grid_ready:
 		return from_pos.distance_to(to_pos)
 	return _path_grid.get_path_distance_px(from_pos, to_pos, smooth)
 
 func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
+	## Lấy hướng di chuyển tiếp theo theo lưới đường đi BFS từ điểm xuất phát tới đích.
 	if not _path_grid_ready:
 		return (to_pos - from_pos).normalized()
 	return _path_grid.get_next_path_direction(from_pos, to_pos)
 
 func apply_curriculum_stage(stage: int) -> void:
+	## Áp dụng cấu hình độ khó/kịch bản tương ứng với từng nấc huấn luyện (Curriculum Stage).
 	if not p1 or stage == _current_curriculum_stage:
 		return
 	if p1.ai_network_mode or _self_play_mode:
@@ -150,14 +159,17 @@ func apply_curriculum_stage(stage: int) -> void:
 	])
 
 func _is_rl_training_active() -> bool:
+	## Kiểm tra xem trận đấu hiện tại có đang bật chế độ AI Network hay không.
 	return (p1 and p1.ai_network_mode) or (p2 and p2.ai_network_mode)
 
 func _is_rl_socket_connected() -> bool:
+	## Kiểm tra xem có ít nhất một Player đã kết nối thành công tới Python Server chưa.
 	var p1_conn = p1 and p1.ai_network_mode and p1.network_controller and p1.network_controller.is_connected_to_server
 	var p2_conn = p2 and p2.ai_network_mode and p2.network_controller and p2.network_controller.is_connected_to_server
 	return bool(p1_conn or p2_conn)
 
 func _apply_training_speedup() -> void:
+	## Tăng tốc độ mô phỏng (Engine.time_scale) khi chạy huấn luyện RL.
 	if enable_training_speedup and _is_rl_training_active() and training_time_scale > 1.0:
 		Engine.time_scale = training_time_scale
 		Engine.max_physics_steps_per_frame = max(8, int(ceil(training_time_scale * 2.0)))
@@ -167,6 +179,7 @@ func _apply_training_speedup() -> void:
 		Engine.max_physics_steps_per_frame = 8
 
 func _on_rl_round_timeout() -> void:
+	## Xử lý khi hết thời gian ván đấu RL: gửi tín hiệu hòa và reset ván mới.
 	if is_resetting:
 		return
 	is_resetting = true
@@ -192,11 +205,13 @@ func _on_rl_round_timeout() -> void:
 	is_resetting = false
 
 func on_player_died(dead_player: Player) -> void:
+	## Xử lý khi có Player tử vong: reset ván (nếu đang train RL) hoặc chuyển sang Game Over.
 	if is_resetting:
 		return
 		
-	if _is_rl_training_active():
-		# Trong chế độ RL, thông báo terminal step cho AI và tự động reset ván đấu
+	var is_cli_rl = OS.get_cmdline_user_args().size() > 0 or enable_training_speedup or _self_play_mode
+	if _is_rl_training_active() and (is_cli_rl or not show_game_over_when_playing):
+		# Trong chế độ RL training/eval tự động, thông báo terminal step cho AI và tự động reset ván đấu
 		is_resetting = true
 		total_rounds_played += 1
 		
@@ -210,7 +225,12 @@ func on_player_died(dead_player: Player) -> void:
 		reset_round()
 		is_resetting = false
 	else:
-		# Chơi đối kháng người bình thường: Chuyển sang màn hình GameOver
+		# Chơi đối kháng bình thường (Người vs Người hoặc Người vs AI): Gửi terminal step nếu có AI rồi chuyển sang GameOver
+		if p1 and p1.network_controller:
+			p1.network_controller.send_terminal_step("loss" if dead_player == p1 else "win")
+		if p2 and p2.network_controller:
+			p2.network_controller.send_terminal_step("loss" if dead_player == p2 else "win")
+			
 		if dead_player.player_id == 1:
 			GameManager.winner_name = "Player 2"
 		else:
@@ -218,6 +238,7 @@ func on_player_died(dead_player: Player) -> void:
 		get_tree().change_scene_to_file("res://Scenes/game_over.tscn")
 
 func reset_round() -> void:
+	## Đặt lại vị trí, máu, đạn của hai Player, xóa đạn cũ và bắt đầu ván mới.
 	current_round_time = 0.0
 
 	# Xóa toàn bộ đạn còn tồn tại trên bản đồ
@@ -275,6 +296,7 @@ func reset_round() -> void:
 		ui.match_time = 0.0
 
 func _resolve_round_spawns() -> Array:
+	## Xác định vị trí và góc xoay xuất phát cho Player 1 và Player 2 ở mỗi ván.
 	if not (randomize_spawn_in_rl and _is_rl_training_active() and _path_grid_ready):
 		return [p1_spawn_pos, p1_spawn_rot, p2_spawn_pos, p2_spawn_rot]
 
@@ -310,6 +332,7 @@ func _resolve_round_spawns() -> Array:
 	return [pos1, rot1, pos2, rot2]
 
 func _sample_walkable_in_rect(rect: Rect2, fallback: Vector2, avoid_pos: Vector2 = Vector2(-1, -1), min_sep: float = 0.0) -> Vector2:
+	## Chọn ngẫu nhiên một vị trí hợp lệ (không kẹt tường) trong vùng chỉ định.
 	for _attempt in range(25):
 		var cand = Vector2(
 			randf_range(rect.position.x, rect.position.x + rect.size.x),

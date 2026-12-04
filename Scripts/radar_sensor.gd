@@ -12,15 +12,18 @@ var last_scan_results: Array[Dictionary] = []
 var owner_player: CharacterBody2D = null
 
 func _ready() -> void:
+	## Lấy tham chiếu tới Player cha khi khởi tạo.
 	if get_parent() is CharacterBody2D:
 		owner_player = get_parent() as CharacterBody2D
 
 func _physics_process(_delta: float) -> void:
+	## Quét và vẽ lại các tia radar nếu chế độ debug_draw đang bật.
 	if debug_draw and DisplayServer.get_name() != "headless" and owner_player and not owner_player.is_dead:
 		scan(owner_player)
 		queue_redraw()
 
 func scan(player: CharacterBody2D) -> Dictionary:
+	## Quét môi trường xung quanh bằng tia radar, định vị kẻ địch và đạn bay tới.
 	owner_player = player
 	last_scan_results.clear()
 	
@@ -182,6 +185,7 @@ func _build_v2_features(
 	has_enemy_los: bool,
 	bullet_node: Node2D
 ) -> Array[float]:
+	## Xây dựng vector đặc trưng v2 (tường, kẻ địch, đường nhìn, đạn nguy hiểm).
 	var feats: Array[float] = []
 
 	# (16 dims) 16 tia quét Tường/Biên cố định theo World-space (0°, 22.5°, ..., 337.5°)
@@ -265,6 +269,7 @@ func _build_v2_features(
 	return feats
 
 func _draw() -> void:
+	## Vẽ trực quan các tia radar và điểm va chạm lên màn hình để debug.
 	if not debug_draw or not owner_player or last_scan_results.is_empty():
 		return
 		

@@ -64,7 +64,7 @@ position = Vector2(860, 470)
 [node name="Player1" parent="." unique_id=1213403403 instance=ExtResource("2_player")]
 position = Vector2(120, 120)
 rotation = 0.785398
-show_radar_debug = true
+ai_network_mode = true
 
 [node name="Player2" parent="." unique_id=1208151785 instance=ExtResource("2_player")]
 position = Vector2(1160, 600)
@@ -74,7 +74,6 @@ player_name = "Player 2"
 body_color = Color(0.95, 0.35, 0.2, 1)
 barrel_color = Color(0.65, 0.15, 0.1, 1)
 bullet_color = Color(1, 0.42, 0.08, 1)
-imitation_mode = true
 ai_network_mode = true
 
 [node name="UI" parent="." unique_id=1460489633 instance=ExtResource("3_ui")]

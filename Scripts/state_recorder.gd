@@ -23,10 +23,12 @@ var replay_index: int = 0
 var replay_timer: float = 0.0
 
 func setup(target_player: Player, radar_sensor: RadarSensor) -> void:
+	## Gán tham chiếu Player và RadarSensor cho bộ ghi dữ liệu.
 	player = target_player
 	radar = radar_sensor
 
 func start_recording() -> void:
+	## Bắt đầu phiên ghi nhận dữ liệu trạng thái và hành động mới.
 	recorded_steps.clear()
 	step_counter = 0
 	sample_timer = 0.0
@@ -34,6 +36,7 @@ func start_recording() -> void:
 	is_replaying = false
 
 func stop_and_save(custom_file_name: String = "") -> String:
+	## Dừng ghi và lưu toàn bộ các bước đã thu thập ra file JSON.
 	if not is_recording:
 		return ""
 	is_recording = false
@@ -64,6 +67,7 @@ func stop_and_save(custom_file_name: String = "") -> String:
 		return ""
 
 func record_tick(delta: float, input_dir: Vector2, is_shoot_pressed: bool) -> void:
+	## Ghi lại một mẫu dữ liệu (trạng thái radar + hành động) theo tần số lấy mẫu.
 	if not is_recording or not player:
 		return
 		
@@ -101,6 +105,7 @@ func record_tick(delta: float, input_dir: Vector2, is_shoot_pressed: bool) -> vo
 # ---- IMITATION / REPLAY MODE ----
 
 func load_imitation_file(file_path: String) -> bool:
+	## Nạp file JSON đã lưu để chuẩn bị phát lại trong chế độ Imitation Mode.
 	if not FileAccess.file_exists(file_path):
 		push_warning("Imitation file not found: " + file_path)
 		return false
@@ -137,6 +142,7 @@ func load_imitation_file(file_path: String) -> bool:
 	return true
 
 func get_next_imitation_action(delta: float) -> Dictionary:
+	## Lấy hành động tiếp theo từ dữ liệu đã nạp theo thời gian thực.
 	if not is_replaying or replay_data.is_empty():
 		return {"input_dir": Vector2.ZERO, "shoot": false, "active": false}
 		

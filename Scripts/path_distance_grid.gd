@@ -18,6 +18,7 @@ func build_from_world(
 	agent_radius: float = 18.0,
 	map_size: Vector2 = Vector2(1280.0, 720.0)
 ) -> void:
+	## Xây dựng lưới chướng ngại vật (grid) từ không gian vật lý 2D của bản đồ.
 	if map_size.x > 0.0 and map_size.y > 0.0:
 		arena_size = map_size
 	grid_w = max(4, int(ceil(arena_size.x / CELL_SIZE)))
@@ -49,12 +50,14 @@ func build_from_world(
 	_is_built = true
 
 func is_position_walkable(pos: Vector2) -> bool:
+	## Kiểm tra xem một tọa độ thế giới có đi lại được (không vướng tường) hay không.
 	if not _is_built:
 		return true
 	var cell = _world_to_cell(pos)
 	return _blocked[cell.y * grid_w + cell.x] == 0
 
 func get_walkable_cell_count() -> int:
+	## Trả về tổng số ô trống có thể di chuyển trên lưới.
 	return _walkable_cells.size()
 
 func sample_spawn_pair(
@@ -66,6 +69,7 @@ func sample_spawn_pair(
 	far_min: float = 500.0,
 	far_max: float = 1400.0
 ) -> Array:
+	## Chọn ngẫu nhiên một cặp vị trí xuất phát hợp lệ cho 2 Player theo khoảng cách mong muốn.
 	if not _is_built or _walkable_cells.size() < 2:
 		return [fallback_p1, fallback_p2, fallback_p1.distance_to(fallback_p2)]
 
@@ -102,6 +106,7 @@ func sample_spawn_pair(
 	return [fallback_p1, fallback_p2, fallback_p1.distance_to(fallback_p2)]
 
 func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = false) -> float:
+	## Tính khoảng cách đường đi ngắn nhất (tính bằng pixel) giữa hai điểm bằng thuật toán BFS.
 	if not _is_built:
 		return from_pos.distance_to(to_pos)
 
@@ -153,6 +158,7 @@ func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = fal
 	return d
 
 func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
+	## Trả về vector hướng đi tối ưu tiếp theo trên lưới BFS để tiến tới mục tiêu.
 	if not _is_built:
 		return (to_pos - from_pos).normalized()
 
@@ -206,6 +212,7 @@ func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
 	return delta.normalized()
 
 func _recompute_field(target_cell: Vector2i) -> void:
+	## Tính toán lại bản đồ khoảng cách BFS từ ô đích đến toàn bộ lưới.
 	for i in range(grid_w * grid_h):
 		_dist_field[i] = INF_DIST
 
@@ -249,14 +256,17 @@ func _recompute_field(target_cell: Vector2i) -> void:
 				queue.append(Vector2i(nx, ny))
 
 func _world_to_cell(pos: Vector2) -> Vector2i:
+	## Chuyển đổi tọa độ thế giới (pixel) sang tọa độ ô trên lưới.
 	var gx = clampi(int(floor(pos.x / CELL_SIZE)), 0, grid_w - 1)
 	var gy = clampi(int(floor(pos.y / CELL_SIZE)), 0, grid_h - 1)
 	return Vector2i(gx, gy)
 
 func _cell_to_world(gx: int, gy: int) -> Vector2:
+	## Chuyển đổi tọa độ ô trên lưới sang tọa độ tâm của ô trong thế giới.
 	return Vector2((float(gx) + 0.5) * CELL_SIZE, (float(gy) + 0.5) * CELL_SIZE)
 
 func _find_nearest_free_cell(cell: Vector2i) -> Vector2i:
+	## Tìm ô trống gần nhất xung quanh nếu ô hiện tại bị tường đè lên.
 	if _blocked[cell.y * grid_w + cell.x] == 0:
 		return cell
 	for radius in range(1, 5):

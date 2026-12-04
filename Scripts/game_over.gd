@@ -7,6 +7,7 @@ extends Control
 @onready var quit_button: Button = $CenterContainer/VBoxContainer/QuitButton
 
 func _ready() -> void:
+	## Khởi tạo màn hình Game Over, hiển thị người thắng và gắn sự kiện nút bấm.
 	var winner = GameManager.winner_name if GameManager.winner_name != "" else "Player 1"
 	if title_label:
 		title_label.text = "%s WINS!" % winner.to_upper()
@@ -29,7 +30,9 @@ func _ready() -> void:
 		quit_button.pressed.connect(_on_quit_pressed)
 
 func _on_restart_pressed() -> void:
+	## Chuyển về màn chơi chính để bắt đầu ván mới.
 	get_tree().change_scene_to_file("res://Scenes/level.tscn")
 
 func _on_quit_pressed() -> void:
+	## Thoát ứng dụng game.
 	get_tree().quit()

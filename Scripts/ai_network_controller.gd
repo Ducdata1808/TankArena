@@ -8,6 +8,8 @@ signal disconnected_from_ai()
 @export var host: String = "127.0.0.1"
 @export var port: int = 11000
 @export var send_interval_sec: float = 0.12 # ~8.3 Hz (mỗi 0.12 giây gửi 1 lần để xe di chuyển & xoay nòng dứt khoát)
+@export var min_wall_shoot_distance: float = 90.0 # Khoảng cách tối thiểu tới tường trước nòng để cho phép AI bắn
+@export var block_back_reflection_cos: float = -0.88 # Chặn bắn nếu đạn dội ngược trùng đường bắn (cos góc <= -0.88 ~ bắn gần vuông góc vào tường)
 
 var env_id: int = -1
 var player: Player = null
@@ -28,6 +30,7 @@ var _saw_enemy_los: bool = false
 var current_action: Dictionary = {"move_x": 0.0, "move_y": 0.0, "shoot": false}
 
 func reset_shaping_state() -> void:
+	## Đặt lại các biến theo dõi phục vụ tính điểm thưởng định hình (shaping reward).
 	_prev_effective_dist = -1.0
 	_has_prev_pos = false
 	_passed_wall_1 = false
@@ -35,6 +38,7 @@ func reset_shaping_state() -> void:
 	_saw_enemy_los = false
 
 func _ready() -> void:
+	## Đọc tham số CLI (--port, --env-id) và khởi tạo kết nối TCP Socket nếu được bật.
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--port="):
 			var p = int(arg.get_slice("=", 1))
@@ -49,6 +53,7 @@ func _ready() -> void:
 		connect_to_server()
 
 func connect_to_server() -> void:
+	## Thiết lập kết nối TCP tới địa chỉ host và port của Python Server.
 	tcp.disconnect_from_host()
 	rx_buffer = ""
 	is_connected_to_server = false
@@ -59,6 +64,7 @@ func connect_to_server() -> void:
 		push_warning("[%s] Không thể bắt đầu kết nối tới %s:%d (Lỗi: %d)" % [player.player_name if player else "AI", host, port, err])
 
 func _physics_process(delta: float) -> void:
+	## Duy trì kết nối socket, gửi state/reward định kỳ và thực thi lệnh từ Python.
 	if not enabled or not player:
 		return
 		
@@ -99,6 +105,7 @@ func _physics_process(delta: float) -> void:
 			connect_to_server()
 
 func _send_state_to_python(is_terminal: bool, round_result: String = "") -> void:
+	## Đóng gói trạng thái radar, điểm thưởng và cờ kết thúc ván gửi sang Python.
 	if not player:
 		return
 		
@@ -138,10 +145,12 @@ func _send_state_to_python(is_terminal: bool, round_result: String = "") -> void
 	tcp.put_data(json_line.to_utf8_buffer())
 
 func send_terminal_step(round_result: String = "") -> void:
+	## Gửi gói tin kết thúc ván đấu (win/loss/draw) sang Python Server.
 	if is_connected_to_server and player:
 		_send_state_to_python(true, round_result)
 
 func _compute_shaping_reward(cfg: Dictionary) -> float:
+	## Tính toán điểm thưởng/phạt phụ trợ dựa trên tiến trình tiếp cận địch, né đạn và chạm tường.
 	var shaping: float = 0.0
 
 	# Tìm kẻ địch gần nhất còn sống
@@ -223,6 +232,7 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 	return shaping
 
 func _has_line_of_sight(enemy: Player) -> bool:
+	## Kiểm tra xem có đường nhìn thẳng (không bị tường chắn) tới kẻ địch hay không.
 	var space_state = player.get_world_2d().direct_space_state
 	var query = PhysicsRayQueryParameters2D.create(player.global_position, enemy.global_position)
 	query.collision_mask = 2 # Layer 2: Wall and Border
@@ -231,6 +241,7 @@ func _has_line_of_sight(enemy: Player) -> bool:
 	return hit.is_empty()
 
 func _is_touching_wall() -> bool:
+	## Kiểm tra xem xe tăng có đang va chạm với tường hay không.
 	for i in range(player.get_slide_collision_count()):
 		var col = player.get_slide_collision(i)
 		if col:
@@ -240,6 +251,7 @@ func _is_touching_wall() -> bool:
 	return false
 
 func _receive_actions_from_python() -> void:
+	## Đọc dữ liệu JSON hành động từ Python trả về qua TCP Socket.
 	var available_bytes = tcp.get_available_bytes()
 	if available_bytes <= 0:
 		return
@@ -268,13 +280,48 @@ func _receive_actions_from_python() -> void:
 				if level and level.has_method("apply_curriculum_stage"):
 					level.apply_curriculum_stage(int(current_action["curriculum_stage"]))
 			if current_action.get("shoot", false):
-				var ammo_before_shot = player.current_ammo
-				var had_ammo = ammo_before_shot > 0
-				player.shoot()
-				if had_ammo:
-					_apply_shooting_reward(ammo_before_shot)
+				if not _is_unsafe_shot():
+					var ammo_before_shot = player.current_ammo
+					var had_ammo = ammo_before_shot > 0
+					player.shoot()
+					if had_ammo:
+						_apply_shooting_reward(ammo_before_shot)
+
+func _is_unsafe_shot() -> bool:
+	## Kiểm tra phát bắn có nguy hiểm (tường quá gần hoặc đạn phản xạ dội ngược trùng đường bắn) hay không.
+	if not player:
+		return false
+	var space_state = player.get_world_2d().direct_space_state
+	var start_pos = player.global_position
+	var shoot_dir = Vector2.from_angle(player.rotation)
+	
+	# Quét tia trên cả Layer 1 (Player) và Layer 2 (Wall) để biết đạn chạm địch trước hay chạm tường trước
+	var max_check_dist = max(min_wall_shoot_distance, 500.0)
+	var query = PhysicsRayQueryParameters2D.create(start_pos, start_pos + shoot_dir * max_check_dist, 1 | 2, [player])
+	var hit = space_state.intersect_ray(query)
+	if hit.is_empty():
+		return false
+		
+	var collider = hit.get("collider")
+	# Nếu chạm trực tiếp kẻ địch trước khi chạm tường -> an toàn, cho phép bắn
+	if collider and collider.has_method("take_damage"):
+		return false
+		
+	var dist = start_pos.distance_to(hit.position)
+	# 1. Tường quá gần ngay trước nòng
+	if min_wall_shoot_distance > 0.0 and dist < min_wall_shoot_distance:
+		return true
+		
+	# 2. Đường đi phản xạ trùng ngược lại với đường đạn bắn ra (bắn gần vuông góc vào tường)
+	var normal: Vector2 = hit.normal
+	var reflected_dir = shoot_dir.bounce(normal).normalized()
+	if shoot_dir.dot(reflected_dir) <= block_back_reflection_cos:
+		return true
+		
+	return false
 
 func _apply_shooting_reward(ammo_before_shot: int = 0) -> void:
+	## Tính điểm thưởng/phạt cho hành động bắn đạn (phạt nếu bắn mù khi khuất tường).
 	var cfg = RewardProfiles.get_config()
 	if not cfg.get("use_purposeful_shooting", false):
 		return
@@ -301,6 +348,7 @@ func _apply_shooting_reward(ammo_before_shot: int = 0) -> void:
 		player.add_reward(float(cfg.blind_shot_penalty))
 
 func _apply_ai_action(delta: float) -> void:
+	## Áp dụng vector di chuyển nhận từ Python vào xe tăng.
 	var move_x = float(current_action.get("move_x", 0.0))
 	var move_y = float(current_action.get("move_y", 0.0))
 	var dir = Vector2(move_x, move_y)

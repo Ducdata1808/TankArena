@@ -19,6 +19,7 @@ var _has_hit: bool = false
 @onready var visual: Node2D = $Visual
 
 func _ready() -> void:
+	## Thiết lập mặt nạ va chạm, vận tốc ban đầu và kết nối vùng phát hiện trúng đạn.
 	# Layer 1: Player, Layer 2: Wall and Border
 	set_collision_mask_value(1, true)
 	set_collision_mask_value(2, true)
@@ -36,6 +37,7 @@ func _ready() -> void:
 		hit_area.body_entered.connect(_on_hit_area_body_entered)
 
 func _physics_process(delta: float) -> void:
+	## Cập nhật vị trí đạn, xử lý nảy tường và hủy đạn khi hết thời gian hoặc hết số lần nảy.
 	if _has_hit:
 		return
 
@@ -75,6 +77,7 @@ func _physics_process(delta: float) -> void:
 			return
 
 func _on_hit_area_body_entered(body: Node2D) -> void:
+	## Xử lý khi vùng HitArea của đạn chạm vào một Player.
 	if _has_hit:
 		return
 	if body and body.has_method("take_damage"):
@@ -83,6 +86,7 @@ func _on_hit_area_body_entered(body: Node2D) -> void:
 		_handle_player_hit(body, RewardProfiles.get_config())
 
 func _handle_player_hit(target: Node2D, cfg: Dictionary) -> void:
+	## Trừ máu mục tiêu, cộng/trừ điểm thưởng RL cho người bắn và hủy viên đạn.
 	_has_hit = true
 	if shooter and shooter.has_method("add_reward"):
 		if target != shooter:

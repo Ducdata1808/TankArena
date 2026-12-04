@@ -14,6 +14,7 @@ enum Profile {
 static var active_profile: Profile = Profile.SHAPED_V6
 
 static func parse_profile_name(profile_name: String) -> int:
+	## Chuyển đổi tên cấu hình reward dạng chuỗi sang giá trị enum Profile tương ứng.
 	match profile_name.strip_edges().to_upper():
 		"LEGACY_V1", "V1":
 			return Profile.LEGACY_V1
@@ -35,6 +36,7 @@ static func parse_profile_name(profile_name: String) -> int:
 			return -1
 
 static func get_config(profile: Profile = active_profile) -> Dictionary:
+	## Trả về từ điển chứa toàn bộ thông số điểm thưởng và điểm phạt cho Profile đã chọn.
 	match profile:
 		Profile.LEGACY_V1:
 			return {

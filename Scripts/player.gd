@@ -13,7 +13,10 @@ signal survival_time_updated(time_seconds: float)
 @export var bullet_color: Color = Color(0.15, 0.15, 0.8)
 
 @export var max_health: int = 3
+@export var invincible_duration: float = 1.0
 var current_health: int = 3
+var is_invincible: bool = false
+var _invincible_tween: Tween = null
 
 @export var max_ammo: int = 5
 var current_ammo: int = 5
@@ -48,9 +51,11 @@ var _bot_dir_timer: float = 0.0
 var _bot_shoot_timer: float = 0.0
 
 func add_reward(amount: float) -> void:
+	## Cộng thêm điểm thưởng/phạt RL tích lũy cho bước hiện tại.
 	accumulated_reward += amount
 
 func get_and_reset_reward() -> float:
+	## Lấy tổng điểm thưởng tích lũy trong bước và đặt lại về 0.
 	var r = accumulated_reward
 	accumulated_reward = 0.0
 	return r
@@ -63,6 +68,7 @@ var is_dead: bool = false
 @onready var barrel_rect: ColorRect = $ColorRect2
 
 func _ready() -> void:
+	## Khởi tạo thông số máu, đạn, màu sắc và thiết lập radar/recorder cho Player.
 	_ensure_input_actions()
 	current_health = max_health
 	current_ammo = max_ammo
@@ -92,6 +98,7 @@ func _ready() -> void:
 	_setup_radar_and_recorder()
 
 func _setup_radar_and_recorder() -> void:
+	## Tạo và cấu hình RadarSensor, StateRecorder hoặc AINetworkController.
 	radar_sensor = RadarSensor.new()
 	radar_sensor.name = "RadarSensor"
 	radar_sensor.debug_draw = show_radar_debug
@@ -128,6 +135,7 @@ func _setup_radar_and_recorder() -> void:
 		state_recorder.start_recording()
 
 func _process(delta: float) -> void:
+	## Cập nhật thời gian sống sót và hồi đạn định kỳ mỗi 2 giây.
 	if is_dead:
 		return
 		
@@ -148,6 +156,7 @@ func _process(delta: float) -> void:
 		ammo_regen_timer = 0.0
 
 func _physics_process(delta: float) -> void:
+	## Xử lý di chuyển theo chế độ điều khiển (người chơi, bot tập, imitation hoặc socket AI).
 	if is_dead:
 		return
 		
@@ -178,6 +187,7 @@ func _physics_process(delta: float) -> void:
 	_apply_movement(input_dir, delta)
 
 func _get_sparring_bot_dir(delta: float) -> Vector2:
+	## Tính hướng di chuyển cho bot tập (sparring bot) dùng để huấn luyện AI.
 	var enemy: Player = null
 	var min_dist: float = INF
 	for node in get_tree().get_nodes_in_group("players"):
@@ -220,6 +230,7 @@ func _get_sparring_bot_dir(delta: float) -> Vector2:
 	return _bot_move_dir
 
 func _get_human_input_dir() -> Vector2:
+	## Đọc hướng di chuyển từ bàn phím của người chơi.
 	var dir: Vector2 = Vector2.ZERO
 	if _is_right_pressed():
 		dir.x += 1.0
@@ -232,6 +243,7 @@ func _get_human_input_dir() -> Vector2:
 	return dir
 
 func _apply_movement(input_dir: Vector2, delta: float) -> void:
+	## Áp dụng vector hướng di chuyển và xoay thân xe tăng mượt mà.
 	if tank_controls:
 		if input_dir.x < 0:
 			rotation -= rotation_speed * delta
@@ -257,30 +269,35 @@ func _apply_movement(input_dir: Vector2, delta: float) -> void:
 	move_and_slide()
 
 func _is_up_pressed() -> bool:
+	## Kiểm tra phím đi lên của Player tương ứng.
 	if player_id == 1:
 		return Input.is_action_pressed("p1_up") or Input.is_action_pressed("move_up") or Input.is_key_pressed(KEY_W)
 	else:
 		return Input.is_action_pressed("p2_up") or Input.is_key_pressed(KEY_UP)
 
 func _is_down_pressed() -> bool:
+	## Kiểm tra phím đi xuống của Player tương ứng.
 	if player_id == 1:
 		return Input.is_action_pressed("p1_down") or Input.is_action_pressed("move_down") or Input.is_key_pressed(KEY_S)
 	else:
 		return Input.is_action_pressed("p2_down") or Input.is_key_pressed(KEY_DOWN)
 
 func _is_left_pressed() -> bool:
+	## Kiểm tra phím sang trái của Player tương ứng.
 	if player_id == 1:
 		return Input.is_action_pressed("p1_left") or Input.is_action_pressed("move_left") or Input.is_key_pressed(KEY_A)
 	else:
 		return Input.is_action_pressed("p2_left") or Input.is_key_pressed(KEY_LEFT)
 
 func _is_right_pressed() -> bool:
+	## Kiểm tra phím sang phải của Player tương ứng.
 	if player_id == 1:
 		return Input.is_action_pressed("p1_right") or Input.is_action_pressed("move_right") or Input.is_key_pressed(KEY_D)
 	else:
 		return Input.is_action_pressed("p2_right") or Input.is_key_pressed(KEY_RIGHT)
 
 func _unhandled_input(event: InputEvent) -> void:
+	## Lắng nghe phím bắn đạn từ người chơi.
 	if is_dead or imitation_mode or (ai_network_mode and network_controller and network_controller.is_connected_to_server):
 		return
 		
@@ -305,6 +322,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		shoot()
 
 func shoot() -> void:
+	## Bắn một viên đạn từ nòng súng nếu còn đạn và cập nhật HUD.
 	if current_ammo <= 0:
 		return
 		
@@ -322,24 +340,45 @@ func shoot() -> void:
 		get_parent().add_child(bullet)
 
 func take_damage(amount: int = 1) -> void:
-	if is_dead:
+	## Trừ máu khi trúng đạn, kích hoạt bất tử 1s và kiểm tra điều kiện tử vong.
+	if is_dead or is_invincible:
 		return
 		
 	current_health = max(0, current_health - amount)
 	add_reward(-3.0 * amount) # Penalty for taking damage
 	health_changed.emit(self, current_health, max_health)
 	
-	_flash_hit()
-	
 	if current_health <= 0:
 		die()
+	else:
+		_start_invincibility()
 
-func _flash_hit() -> void:
-	var tween = create_tween()
-	modulate = Color(1, 0.3, 0.3, 1)
-	tween.tween_property(self, "modulate", Color.WHITE, 0.2)
+func _start_invincibility() -> void:
+	## Kích hoạt trạng thái bất tử trong 1s kèm hiệu ứng nhấp nháy giữa đỏ và màu gốc.
+	is_invincible = true
+	if _invincible_tween and _invincible_tween.is_valid():
+		_invincible_tween.kill()
+		
+	var flash_cycles: int = 5
+	var half_step: float = invincible_duration / float(flash_cycles * 2)
+	_invincible_tween = create_tween()
+	for _i in range(flash_cycles):
+		_invincible_tween.tween_property(self, "modulate", Color(1.0, 0.25, 0.25, 1.0), half_step)
+		_invincible_tween.tween_property(self, "modulate", Color.WHITE, half_step)
+	_invincible_tween.finished.connect(func():
+		is_invincible = false
+		modulate = Color.WHITE
+	)
+
+func reset_invincibility() -> void:
+	## Hủy trạng thái bất tử và khôi phục màu sắc gốc của Player.
+	is_invincible = false
+	if _invincible_tween and _invincible_tween.is_valid():
+		_invincible_tween.kill()
+	modulate = Color.WHITE
 
 func die() -> void:
+	## Xử lý khi Player hết máu: cộng điểm cho đối thủ, lưu recording và báo về Level.
 	if is_dead:
 		return
 	is_dead = true
@@ -373,11 +412,13 @@ func die() -> void:
 	get_tree().change_scene_to_file("res://Scenes/game_over.tscn")
 
 func _exit_tree() -> void:
+	## Lưu dữ liệu quỹ đạo dự phòng khi scene bị đóng trước lúc Player chết.
 	# Fallback save in case level was closed/reloaded before player died
 	if recording_enabled and state_recorder and not imitation_mode and auto_save_on_game_over and not is_dead:
 		state_recorder.stop_and_save()
 
 func _ensure_input_actions() -> void:
+	## Đảm bảo các phím điều khiển cho Player 1 và Player 2 đã được đăng ký trong InputMap.
 	# P1: WASD + Space
 	_register_action("p1_left", KEY_A)
 	_register_action("p1_right", KEY_D)
@@ -393,6 +434,7 @@ func _ensure_input_actions() -> void:
 	_register_action("p2_shoot", KEY_P)
 
 func _register_action(action_name: String, keycode: Key) -> void:
+	## Đăng ký một phím bấm vào InputMap nếu chưa tồn tại.
 	if not InputMap.has_action(action_name):
 		InputMap.add_action(action_name)
 		var ev = InputEventKey.new()
