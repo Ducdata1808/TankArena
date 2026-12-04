@@ -277,8 +277,8 @@ def parse_args(argv: Optional[List[str]] = None):
         "--reward_profile",
         type=str,
         default=None,
-        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8"],
-        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Nấc 2/3: SHAPED_V8)",
+        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9"],
+        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Nấc 2/3: SHAPED_V8/V9)",
     )
     parser.add_argument("--num_envs", type=int, default=None, help="Số môi trường Godot song song (mặc định: theo profile khi bật --launch_godot, hoặc 1 nếu mở tay)")
     parser.add_argument("--launch_godot", action="store_true", help="Tự động khởi chạy N tiến trình Godot --headless song song để tối đa tốc độ train")

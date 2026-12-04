@@ -9,6 +9,7 @@ enum Profile {
 	SHAPED_V6,
 	SHAPED_V7,
 	SHAPED_V8,
+	SHAPED_V9,
 }
 
 static var active_profile: Profile = Profile.SHAPED_V6
@@ -32,6 +33,8 @@ static func parse_profile_name(profile_name: String) -> int:
 			return Profile.SHAPED_V7
 		"SHAPED_V8", "V8":
 			return Profile.SHAPED_V8
+		"SHAPED_V9", "V9":
+			return Profile.SHAPED_V9
 		_:
 			return -1
 
@@ -296,6 +299,43 @@ static func get_config(profile: Profile = active_profile) -> Dictionary:
 				"blind_shot_penalty_high_ammo": -0.05,
 				"blind_shot_high_ammo_threshold": 3,
 				"timeout_base_penalty": -3.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		Profile.SHAPED_V9:
+			# SHAPED_V9 (Self-Play chống camp góc & tự bắn trúng mình):
+			# Xây trên SHAPED_V8: phạt nặng hơn khi đứng yên/ủi tường/hết giờ để ép 2 xe chủ động tìm nhau,
+			# đồng thời thêm self_hit_extra_penalty (-2.0) để hạn chế tự dính đạn nảy tường.
+			return {
+				"name": "SHAPED_V9",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": -2.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.005,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"approach_combat_range_px": 250.0,
+				"approach_reward_per_px": 0.002,
+				"aim_angle_threshold_rad": 0.35,
+				"aim_reward": 0.008,
+				"aim_requires_los": true,
+				"stuck_move_threshold_px": 2.0,
+				"stuck_penalty": -0.03,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 0.6,
+				"wall_collision_penalty": -0.025,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.15,
+				"blind_shot_penalty": -0.12,
+				"blind_shot_penalty_high_ammo": -0.05,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -7.0,
 				"timeout_hp_diff_weight": 1.5,
 			}
 		_:
