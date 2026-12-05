@@ -8,8 +8,10 @@ signal disconnected_from_ai()
 @export var host: String = "127.0.0.1"
 @export var port: int = 11000
 @export var send_interval_sec: float = 0.12 # ~8.3 Hz (mỗi 0.12 giây gửi 1 lần để xe di chuyển & xoay nòng dứt khoát)
-@export var min_wall_shoot_distance: float = 90.0 # Khoảng cách tối thiểu tới tường trước nòng để cho phép AI bắn
-@export var block_back_reflection_cos: float = -0.88 # Chặn bắn nếu đạn dội ngược trùng đường bắn (cos góc <= -0.88 ~ bắn gần vuông góc vào tường)
+@export var min_wall_shoot_distance: float = 95.0 # Khoảng cách tối thiểu từ đầu nòng tới tường để cho phép AI bắn
+@export var block_back_reflection_cos: float = -0.82 # Chặn bắn nếu đạn dội ngược trùng đường bắn
+@export var self_ricochet_danger_radius: float = 54.0 # Bán kính nguy hiểm quanh thân xe (50x50 + đạn + dự phòng) khi kiểm tra đạn nảy
+@export var unsafe_shot_check_max_dist: float = 680.0 # Tầm mô phỏng tối đa (px) cho kiểm tra đạn nảy 2 lần (~1.7s bay)
 
 var env_id: int = -1
 var player: Player = null
@@ -280,45 +282,104 @@ func _receive_actions_from_python() -> void:
 				if level and level.has_method("apply_curriculum_stage"):
 					level.apply_curriculum_stage(int(current_action["curriculum_stage"]))
 			if current_action.get("shoot", false):
+				var ammo_before_shot = player.current_ammo
 				if not _is_unsafe_shot():
-					var ammo_before_shot = player.current_ammo
 					var had_ammo = ammo_before_shot > 0
 					player.shoot()
 					if had_ammo:
 						_apply_shooting_reward(ammo_before_shot)
+				elif ammo_before_shot > 0:
+					_apply_blocked_unsafe_shot_penalty()
+
+func _dist_point_to_segment(pt: Vector2, a: Vector2, b: Vector2) -> float:
+	## Khoảng cách ngắn nhất từ điểm pt đến đoạn thẳng [a, b].
+	var ab = b - a
+	var len_sq = ab.length_squared()
+	if len_sq <= 1e-6:
+		return pt.distance_to(a)
+	var t = clamp((pt - a).dot(ab) / len_sq, 0.0, 1.0)
+	return pt.distance_to(a + ab * t)
 
 func _is_unsafe_shot() -> bool:
-	## Kiểm tra phát bắn có nguy hiểm (tường quá gần hoặc đạn phản xạ dội ngược trùng đường bắn) hay không.
+	## Mô phỏng tối đa 2 lần nảy tường từ đầu nòng để chặn bắn gần tường, dội ngược 1 lần,
+	## phản xạ góc vuông 90° (2 lần nảy) hoặc cắt ngang hướng di chuyển sắp tới của chính xe.
 	if not player:
 		return false
 	var space_state = player.get_world_2d().direct_space_state
-	var start_pos = player.global_position
+	var center_pos = player.global_position
 	var shoot_dir = Vector2.from_angle(player.rotation)
-	
-	# Quét tia trên cả Layer 1 (Player) và Layer 2 (Wall) để biết đạn chạm địch trước hay chạm tường trước
-	var max_check_dist = max(min_wall_shoot_distance, 500.0)
-	var query = PhysicsRayQueryParameters2D.create(start_pos, start_pos + shoot_dir * max_check_dist, 1 | 2, [player])
-	var hit = space_state.intersect_ray(query)
-	if hit.is_empty():
-		return false
-		
-	var collider = hit.get("collider")
-	# Nếu chạm trực tiếp kẻ địch trước khi chạm tường -> an toàn, cho phép bắn
-	if collider and collider.has_method("take_damage"):
-		return false
-		
-	var dist = start_pos.distance_to(hit.position)
-	# 1. Tường quá gần ngay trước nòng
-	if min_wall_shoot_distance > 0.0 and dist < min_wall_shoot_distance:
+	var muzzle_pos = player.muzzle.global_position if player.muzzle else (center_pos + shoot_dir * 38.0)
+
+	# 0. Nếu đầu nòng đang áp sát/chui vào mặt tường -> chặn ngay
+	var muzzle_q = PhysicsRayQueryParameters2D.create(center_pos, muzzle_pos, 2, [player])
+	if not space_state.intersect_ray(muzzle_q).is_empty():
 		return true
-		
-	# 2. Đường đi phản xạ trùng ngược lại với đường đạn bắn ra (bắn gần vuông góc vào tường)
-	var normal: Vector2 = hit.normal
-	var reflected_dir = shoot_dir.bounce(normal).normalized()
-	if shoot_dir.dot(reflected_dir) <= block_back_reflection_cos:
-		return true
-		
+
+	var seg_start = muzzle_pos
+	var ray_dir = shoot_dir
+	var traveled: float = 0.0
+	var max_dist: float = max(unsafe_shot_check_max_dist, min_wall_shoot_distance + 100.0)
+	const BULLET_SPEED: float = 400.0
+
+	for bounce_idx in range(3):
+		var rem_dist = max_dist - traveled
+		if rem_dist <= 1.0:
+			break
+		var seg_end_target = seg_start + ray_dir * rem_dist
+		var exclude_list = [player] if bounce_idx == 0 else []
+		var query = PhysicsRayQueryParameters2D.create(seg_start, seg_end_target, 1 | 2, exclude_list)
+		var hit = space_state.intersect_ray(query)
+		var seg_end = hit.position if not hit.is_empty() else seg_end_target
+		var collider = hit.get("collider") if not hit.is_empty() else null
+
+		# Sau lần nảy 1 hoặc 2: kiểm tra tia phản xạ có cắt vào vị trí hiện tại hoặc vị trí dự đoán của chính xe không
+		if bounce_idx >= 1:
+			if collider == player:
+				return true
+			if _dist_point_to_segment(center_pos, seg_start, seg_end) < self_ricochet_danger_radius:
+				return true
+			var seg_vec = seg_end - seg_start
+			var seg_len = seg_vec.length()
+			if seg_len > 1e-4:
+				var proj_t = clamp((center_pos - seg_start).dot(seg_vec) / (seg_len * seg_len), 0.0, 1.0)
+				var t_arrive = clamp((traveled + proj_t * seg_len) / BULLET_SPEED, 0.0, 0.7)
+				var pred_pos = center_pos + player.velocity * t_arrive
+				if _dist_point_to_segment(pred_pos, seg_start, seg_end) < self_ricochet_danger_radius:
+					return true
+
+		if hit.is_empty():
+			break
+
+		# Nếu tia chạm trực tiếp kẻ địch trước khi quay lại đe dọa bản thân -> an toàn, cho phép bắn
+		if collider and collider.has_method("take_damage") and collider != player:
+			return false
+
+		var hit_dist = seg_start.distance_to(hit.position)
+		var normal: Vector2 = hit.normal
+		var reflected_dir = ray_dir.bounce(normal).normalized()
+
+		if bounce_idx == 0:
+			# 1. Tường quá gần ngay trước đầu nòng
+			if min_wall_shoot_distance > 0.0 and hit_dist < min_wall_shoot_distance:
+				return true
+			# 2. Đạn dội ngược gần vuông góc ngay lần nảy đầu
+			if ray_dir.dot(reflected_dir) <= block_back_reflection_cos:
+				return true
+
+		traveled += hit_dist
+		ray_dir = reflected_dir
+		seg_start = hit.position + normal * 2.0
+
 	return false
+
+func _apply_blocked_unsafe_shot_penalty() -> void:
+	## Phạt nhẹ khi AI ra lệnh bắn nguy hiểm bị chặn để PPO học bỏ thói quen xả đạn vào tường.
+	var cfg = RewardProfiles.get_config()
+	if not cfg.get("use_purposeful_shooting", false):
+		return
+	var pen = float(cfg.get("blind_shot_penalty", 0.0))
+	if pen != 0.0:
+		player.add_reward(pen)
 
 func _apply_shooting_reward(ammo_before_shot: int = 0) -> void:
 	## Tính điểm thưởng/phạt cho hành động bắn đạn (phạt nếu bắn mù khi khuất tường).

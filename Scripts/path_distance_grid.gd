@@ -15,7 +15,7 @@ var _is_built: bool = false
 
 func build_from_world(
 	space_state: PhysicsDirectSpaceState2D,
-	agent_radius: float = 18.0,
+	agent_radius: float = 34.0,
 	map_size: Vector2 = Vector2(1280.0, 720.0)
 ) -> void:
 	## Xây dựng lưới chướng ngại vật (grid) từ không gian vật lý 2D của bản đồ.
@@ -175,7 +175,7 @@ func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
 	if start_cell == target_cell:
 		return (to_pos - from_pos).normalized()
 
-	# Nhìn trước tối đa 2 ô dọc theo đường ngắn nhất BFS để rẽ góc tường mượt mà
+	# Nhìn trước tối đa 2 ô dọc theo đường ngắn nhất BFS nhưng không cắt góc qua ô tường
 	var cur = start_cell
 	var dirs = [
 		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
@@ -203,6 +203,9 @@ func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
 				best_cell = Vector2i(nx, ny)
 		if best_cell == cur:
 			break
+		# Ở bước nhìn trước thứ 2, chỉ tiến tiếp nếu toàn bộ vùng chữ nhật từ start_cell -> best_cell không vướng tường
+		if _step >= 1 and _has_blocked_in_box(start_cell, best_cell):
+			break
 		cur = best_cell
 
 	var waypoint = _cell_to_world(cur.x, cur.y)
@@ -210,6 +213,18 @@ func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
 	if delta.length_squared() < 1e-4:
 		return (to_pos - from_pos).normalized()
 	return delta.normalized()
+
+func _has_blocked_in_box(a: Vector2i, b: Vector2i) -> bool:
+	## Kiểm tra vùng chữ nhật giữa 2 ô lưới có chứa ô tường hay không (tránh nhìn trước cắt góc tường).
+	var x0 = min(a.x, b.x)
+	var x1 = max(a.x, b.x)
+	var y0 = min(a.y, b.y)
+	var y1 = max(a.y, b.y)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if _blocked[y * grid_w + x] != 0:
+				return true
+	return false
 
 func _recompute_field(target_cell: Vector2i) -> void:
 	## Tính toán lại bản đồ khoảng cách BFS từ ô đích đến toàn bộ lưới.

@@ -48,7 +48,25 @@
 
 ---
 
-## 4. Lưu Ý Khi Tiếp Tục Train Trên PC Hiện Tại (RTX 4060 Ti)
+## 4. Bản Vá Chống Ôm Góc Tường & Tự Dính Đạn Nảy Tường (Sau Phân Tích Heatmap 20 Trận)
 
-* Cơ chế `_is_unsafe_shot()` và bất tử `1.0s` (`is_invincible`) làm thay đổi nhẹ nhịp giao tranh so với lúc train Nấc 0–3 trước đó.
-* Khi train tiếp trên `best_rl_stage3_latest.pt`, dùng **`--reward_profile SHAPED_V9`** kèm **`--lr 1e-4 --entropy_start 0.008 --entropy_end 0.002`** (không reset optimizer) để giữ kỹ năng vượt tường và ép 2 xe chủ động tìm nhau.
+Qua phân tích định lượng heatmap 20 trận Self-Play trên `best_rl_stage3.pt`, phát hiện P1/P2 ôm sát tường `< 65px` tới **`58.7% / 51.5%`** thời gian (tập trung tại góc vuông `(400..480, 0..80)` và đầu tường `(320..400, 480)`), với **`64.8% / 66.7%`** phát bắn có tia nảy 1–2 lần quét ngang vùng `< 65px` quanh người bắn. Đã vá triệt để 3 điểm gốc:
+
+1. **Sửa bán kính & cắt góc BFS (`Scripts/path_distance_grid.gd`, `Scripts/level.gd`):**
+   * Nâng `agent_radius` từ `18.0` → **`34.0`** cho khớp thân xe `50×50` (bán kính góc chéo `35.4px`).
+   * Bổ sung `_has_blocked_in_box()` trong `get_next_path_direction()`: chỉ nhìn trước ô thứ 2 nếu không cắt chéo qua ô tường.
+2. **Nâng cấp `_is_unsafe_shot()` 2 lần nảy + Phạt PPO (`Scripts/ai_network_controller.gd`):**
+   * Mô phỏng tối đa **2 lần nảy tường** xuất phát từ **`Muzzle` (+38px)** trong tầm `680px` (`min_wall_shoot_distance = 95.0`, `block_back_reflection_cos = -0.82`, `self_ricochet_danger_radius = 54.0`).
+   * Chặn cả trường hợp đầu nòng áp sát tường, phản xạ góc vuông 90° (2 lần nảy), và tia phản xạ cắt vào vị trí hiện tại hoặc vị trí dự đoán của xe theo `player.velocity`.
+   * Thêm `_apply_blocked_unsafe_shot_penalty()`: phạt `blind_shot_penalty` khi AI cố tình ra lệnh bắn nguy hiểm bị chặn để PPO học bỏ thói quen xả đạn vào tường.
+3. **Chuẩn hóa đo phát bắn thực tế (`AI/heatmap_viz.py`):**
+   * Chỉ ghi nhận đường đạn khi lượng đạn thực sự giảm trong Godot (`ammo < last_ammo`).
+   * **Kết quả đối chiếu 20 trận sau vá (cùng checkpoint `best_rl_stage3.pt`):** số phát bắn thực tế giảm từ `344 / 363` → **`156 / 153`**; số phát dội gần người bắn (`< 65px`) giảm gần **4 lần** từ `223 / 242` (`64.8% / 66.7%`) → **`59 / 55` (`37.8% / 35.9%`)**; unit tests **`26/26` PASS**.
+
+---
+
+## 5. Lưu Ý Khi Tiếp Tục Train Trên PC Hiện Tại (RTX 4060 Ti)
+
+* Cơ chế `_is_unsafe_shot()` và bất tử `1.0s` (`is_invincible`) làm thay đổi nhịp giao tranh so với lúc train Nấc 0–3 trước đó.
+* Kiểm tra Probe cho thấy `best_rl_stage3.pt` (`iter 2030`, train trước bản vá) bị mode collapse xuống `1/4` hướng (`Điểm TB Stage 3 = +1.38`), trong khi **`checkpoints/best_rl_stage1.pt`** vẫn giữ nguyên **`4/4` hướng phân biệt** (`shoot_p(no_LOS) = 0.426`, `Điểm TB Stage 3 = +10.32`).
+* Khuyến nghị **Warm-Start lại từ `checkpoints/best_rl_stage1.pt` lên `v3` (`--obs_version v3 --frame_stack 3`)** với **`--reward_profile SHAPED_V9`**, `--lr 1.5e-4 --lr_final 3e-5 --entropy_start 0.012 --entropy_end 0.003` và lưu sang `checkpoints/best_rl_stage3_v9.pt`.

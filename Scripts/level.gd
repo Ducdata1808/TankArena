@@ -105,7 +105,7 @@ func _physics_process(delta: float) -> void:
 	## Đếm thời gian ván đấu RL và xử lý hết giờ (timeout).
 	# Xây lưới BFS trên physics tick đầu tiên để đảm bảo toàn bộ collider tường đã sẵn sàng
 	if not _path_grid_ready:
-		_path_grid.build_from_world(get_world_2d().direct_space_state, 18.0, arena_size)
+		_path_grid.build_from_world(get_world_2d().direct_space_state, 34.0, arena_size)
 		_path_grid_ready = true
 
 	if is_resetting or _active_round_time_limit <= 0.0:

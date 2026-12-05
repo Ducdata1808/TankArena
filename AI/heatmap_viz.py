@@ -284,15 +284,15 @@ def collect_live_matches(args) -> Dict[str, Any]:
                 if mask_los and not has_los:
                     shoot = False
 
-                # Ghi nhận vị trí và phát bắn thực sự (khi có đạn)
+                # Ghi nhận vị trí và phát bắn THỰC SỰ đã bắn ra trong Godot (đạn giảm so với bước trước)
                 with lock:
                     if pid == 1:
                         data_store["p1_positions"].append([round(px, 1), round(py, 1)])
-                        if shoot and ammo > 0 and (last_ammo is None or ammo <= last_ammo):
+                        if last_ammo is not None and ammo < last_ammo:
                             data_store["p1_bullet_paths"].append(trace_bullet_path(px, py, rot, max_bounces=2))
                     else:
                         data_store["p2_positions"].append([round(px, 1), round(py, 1)])
-                        if shoot and ammo > 0 and (last_ammo is None or ammo <= last_ammo):
+                        if last_ammo is not None and ammo < last_ammo:
                             data_store["p2_bullet_paths"].append(trace_bullet_path(px, py, rot, max_bounces=2))
                 last_ammo = ammo
 
