@@ -38,18 +38,26 @@ PORT = 11000
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Mô phỏng 100 trận: Chỉ di chuyển vs Di chuyển + Bắn (Hard)")
+    parser = argparse.ArgumentParser(description="Mô phỏng 100 trận đấu RL AI qua TCP Socket")
     parser.add_argument("--matches", type=int, default=100, help="Số trận cần mô phỏng (mặc định: 100)")
     parser.add_argument("--difficulty", type=str, default="hard", help="Độ khó trong ai_difficulties.json")
+    parser.add_argument("--weights", type=str, default=None, help="Đường dẫn file checkpoint .pt trực tiếp (ưu tiên hơn --difficulty)")
     parser.add_argument("--move_only_id", type=int, default=1, choices=[1, 2], help="Player ID chỉ di chuyển (1 hoặc 2)")
+    parser.add_argument("--both_shoot", action="store_true", help="Cho phép cả 2 xe đều bắn (đấu tay đôi đầy đủ)")
+    parser.add_argument("--port", type=int, default=PORT, help="Cổng TCP lắng nghe (mặc định: 11000)")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
 
-    preset = load_difficulty_preset(args.difficulty)
-    if preset:
+    preset = load_difficulty_preset(args.difficulty) if args.weights is None else None
+    if args.weights:
+        weights_path = args.weights
+        deterministic = True
+        temperature = 1.0
+        mask_shoot_without_los = False
+    elif preset:
         weights_path = preset["weights"]
         deterministic = bool(preset.get("deterministic", True))
         temperature = float(preset.get("temperature", 1.0))
@@ -64,9 +72,12 @@ def main():
     base_dim = FEATURE_DIM_V2
 
     print("=" * 68)
-    print(f"  MÔ PHỎNG {args.matches} TRẬN ĐẤU - ĐỘ KHÓ: {args.difficulty.upper()}")
-    print(f"  - Player {args.move_only_id}: CHỈ DI CHUYỂN (Không bắn)")
-    print(f"  - Player {3 - args.move_only_id}: VỪA DI CHUYỂN VỪA BẮN")
+    print(f"  MÔ PHỎNG {args.matches} TRẬN ĐẤU - WEIGHTS: {weights_path}")
+    if args.both_shoot:
+        print("  - Player 1 & Player 2: ĐỀU DI CHUYỂN + BẮN")
+    else:
+        print(f"  - Player {args.move_only_id}: CHỈ DI CHUYỂN (Không bắn)")
+        print(f"  - Player {3 - args.move_only_id}: VỪA DI CHUYỂN VỪA BẮN")
     print("=" * 68)
 
     stats_lock = threading.Lock()
@@ -157,7 +168,7 @@ def main():
                 x_np = stacker.push(base_x) if stacker is not None else base_x
                 x_t = torch.from_numpy(x_np).unsqueeze(0)
 
-                has_los = bool(state_dict.get("radar", {}).get("has_los_to_enemy", True))
+                has_los = bool(state_dict.get("radar", {}).get("nearest_enemy", {}).get("has_los", True))
 
                 with torch.no_grad():
                     action_t, _, _ = model.get_action(
@@ -175,8 +186,8 @@ def main():
                 if mask_shoot_without_los and not has_los:
                     shoot = False
 
-                # Ép bên "chỉ di chuyển" không bao giờ bắn
-                if player_id == args.move_only_id:
+                # Ép bên "chỉ di chuyển" không bao giờ bắn (trừ khi bật --both_shoot)
+                if not args.both_shoot and player_id == args.move_only_id:
                     shoot = False
 
                 resp = {"move_x": round(move_x, 2), "move_y": round(move_y, 2), "shoot": shoot}
@@ -191,10 +202,10 @@ def main():
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.settimeout(1.0)
-    server.bind((HOST, PORT))
+    server.bind((HOST, args.port))
     server.listen(4)
 
-    print(f"[*] Server đang lắng nghe tại {HOST}:{PORT}...")
+    print(f"[*] Server đang lắng nghe tại {HOST}:{args.port}...")
     print("[*] Hãy chạy Godot với cờ: -- --self-play --time-scale=16.0\n")
 
     threads = []

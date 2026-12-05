@@ -17,6 +17,7 @@ import os
 import argparse
 import socket
 import json
+import threading
 from typing import Optional
 import numpy as np
 import torch
@@ -248,25 +249,29 @@ def main(argv: Optional[list] = None):
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.settimeout(1.0)
     server.bind((HOST, args.port))
-    server.listen(1)
+    server.listen(4)
 
-    print(f"[*] Server AI đang lắng nghe tại {HOST}:{args.port}")
-    print("[*] Hãy mở Godot (Level.tscn) và đảm bảo Player 2 bật 'Ai Network Mode: ON'...")
+    print(f"[*] Server AI đang lắng nghe tại {HOST}:{args.port} (hỗ trợ 1 xe P2 hoặc cả 2 xe AI tự đấu)")
+    print("[*] Hãy mở Godot (Scenes/level.tscn) và bấm Play (F5)...")
 
-    while True:
-        conn = None
+    infer_lock = threading.Lock()
+    stop_event = threading.Event()
+
+    def serve_client(conn: socket.socket, addr):
         try:
-            conn, addr = server.accept()
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             print(f"\n[+] Godot đã kết nối thành công từ: {addr}")
             reader = conn.makefile("r", encoding="utf-8")
             stacker = FrameStacker(frame_stack=frame_stack, base_dim=FEATURE_DIM_V2) if obs_version == "v3" else None
 
             step = 0
-            while True:
+            player_label = "AI"
+            while not stop_event.is_set():
                 line = reader.readline()
                 if not line:
-                    print("[-] Godot đã ngắt kết nối.")
+                    print(f"[-] {player_label} ({addr}) đã ngắt kết nối.")
                     break
 
                 line = line.strip()
@@ -280,6 +285,8 @@ def main(argv: Optional[list] = None):
                     continue
 
                 state_dict = packet.get("state", {})
+                if "player_id" in state_dict:
+                    player_label = f"P{int(state_dict['player_id'])}"
                 done = bool(packet.get("done", False))
                 x_np = extract_features(state_dict, obs_version=obs_version)
                 if stacker is not None:
@@ -291,13 +298,14 @@ def main(argv: Optional[list] = None):
                     los_idx = x_t.shape[1] - FEATURE_DIM_V2 + V2_HAS_LOS_INDEX
                     shoot_mask = (x_t[:, los_idx] >= 0.5).float()
 
-                with torch.no_grad():
-                    action_t, _, _ = model.get_action(
-                        x_t,
-                        deterministic=deterministic,
-                        shoot_mask=shoot_mask,
-                        temperature=temperature,
-                    )
+                with infer_lock:
+                    with torch.no_grad():
+                        action_t, _, _ = model.get_action(
+                            x_t,
+                            deterministic=deterministic,
+                            shoot_mask=shoot_mask,
+                            temperature=temperature,
+                        )
 
                 if action_mode in ("discrete", "discrete_sep"):
                     move_x, move_y = decode_discrete_move(int(round(action_t[0, 0].item())))
@@ -310,26 +318,37 @@ def main(argv: Optional[list] = None):
                 if done and stacker is not None:
                     stacker.reset()
 
-                if step % 30 == 1:
+                if step % 60 == 1:
                     print(
-                        f"[Step {step:04d}] RL Bot ({action_mode}/{obs_version}) -> "
+                        f"[{player_label} Step {step:04d}] RL Bot ({action_mode}/{obs_version}) -> "
                         f"Move: ({move_x:+.2f}, {move_y:+.2f}) | Shoot: {shoot}"
                     )
 
                 resp = {"move_x": round(move_x, 2), "move_y": round(move_y, 2), "shoot": shoot}
                 conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
-
-        except KeyboardInterrupt:
-            print("\n[*] Đang tắt Server...")
-            break
         except Exception as e:
-            print(f"[!] Lỗi: {e}")
+            if not stop_event.is_set():
+                print(f"[!] Lỗi ({addr}): {e}")
         finally:
-            if conn is not None:
+            try:
                 conn.close()
+            except Exception:
+                pass
 
-    server.close()
-    print("[*] Server đã dừng.")
+    try:
+        while True:
+            try:
+                conn, addr = server.accept()
+                t = threading.Thread(target=serve_client, args=(conn, addr), daemon=True)
+                t.start()
+            except socket.timeout:
+                continue
+    except KeyboardInterrupt:
+        print("\n[*] Đang tắt Server...")
+        stop_event.set()
+    finally:
+        server.close()
+        print("[*] Server đã dừng.")
 
 
 if __name__ == "__main__":

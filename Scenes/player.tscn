@@ -2,16 +2,16 @@
 
 [ext_resource type="Script" path="res://Scripts/player.gd" id="1_player"]
 
-[sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
-size = Vector2(50, 50)
+[sub_resource type="CircleShape2D" id="CircleShape2D_tank"]
+radius = 25.0
 
 [node name="Player" type="CharacterBody2D" groups=["players"]]
 collision_layer = 1
-collision_mask = 2
+collision_mask = 3
 script = ExtResource("1_player")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]
-shape = SubResource("RectangleShape2D_1vivr")
+shape = SubResource("CircleShape2D_tank")
 
 [node name="ColorRect" type="ColorRect" parent="."]
 offset_left = -25.0

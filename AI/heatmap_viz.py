@@ -268,7 +268,7 @@ def collect_live_matches(args) -> Dict[str, Any]:
                 base_x = extract_features(st, obs_version=obs_version)
                 x_np = stacker.push(base_x) if stacker is not None else base_x
                 x_t = torch.from_numpy(x_np).unsqueeze(0)
-                has_los = bool(st.get("radar", {}).get("has_los_to_enemy", True))
+                has_los = bool(st.get("radar", {}).get("nearest_enemy", {}).get("has_los", True))
 
                 with torch.no_grad():
                     action_t, _, _ = model.get_action(x_t, deterministic=deterministic, temperature=temperature)
@@ -297,6 +297,8 @@ def collect_live_matches(args) -> Dict[str, Any]:
                 last_ammo = ammo
 
                 conn.sendall((json.dumps({"move_x": round(mx, 2), "move_y": round(my, 2), "shoot": shoot}) + "\n").encode("utf-8"))
+        except (ConnectionResetError, BrokenPipeError, OSError):
+            pass
         finally:
             try:
                 conn.close()
@@ -327,7 +329,7 @@ def collect_live_matches(args) -> Dict[str, Any]:
     return data_store
 
 
-def generate_html_report(data: Dict[str, Any], out_path: str) -> None:
+def generate_html_report(data: Dict[str, Any], out_path: str, quiet: bool = False) -> None:
     payload = json.dumps(data, ensure_ascii=False)
     html = f"""<!DOCTYPE html>
 <html lang="vi">
@@ -499,9 +501,15 @@ render();
 </body>
 </html>
 """
-    with open(out_path, "w", encoding="utf-8") as f:
+    out_dir = os.path.dirname(os.path.abspath(out_path))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    tmp_path = f"{out_path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         f.write(html)
-    print(f"[+] Đã xuất báo cáo Heatmap tương tác tại: {os.path.abspath(out_path)}")
+    os.replace(tmp_path, out_path)
+    if not quiet:
+        print(f"[+] Đã xuất báo cáo Heatmap tương tác tại: {os.path.abspath(out_path)}")
 
 
 def parse_args():

@@ -103,9 +103,9 @@ func _exit_tree() -> void:
 
 func _physics_process(delta: float) -> void:
 	## Đếm thời gian ván đấu RL và xử lý hết giờ (timeout).
-	# Xây lưới BFS trên physics tick đầu tiên để đảm bảo toàn bộ collider tường đã sẵn sàng
+	# Xây lưới BFS trên physics tick đầu tiên (thân xe tròn r=25px + lề an toàn 5px = 30px)
 	if not _path_grid_ready:
-		_path_grid.build_from_world(get_world_2d().direct_space_state, 34.0, arena_size)
+		_path_grid.build_from_world(get_world_2d().direct_space_state, 30.0, arena_size)
 		_path_grid_ready = true
 
 	if is_resetting or _active_round_time_limit <= 0.0:
@@ -250,10 +250,10 @@ func reset_round() -> void:
 	var p2_pos: Vector2 = spawns[2]
 	var p2_rot: float = spawns[3]
 
-	# Cập nhật timeout động theo khoảng cách đường đi BFS (Nấc 3 / đa bản đồ)
+	# Cập nhật timeout động theo khoảng cách đường đi BFS (đủ thời gian cho cơ chế bất tử 1.0s & 3 HP)
 	if (use_dynamic_round_timeout or arena_size.x > 1300.0 or arena_size.y > 740.0) and max_rl_round_time_sec > 0.0:
 		var init_path_dist = get_path_distance_px(p1_pos, p2_pos, false)
-		_active_round_time_limit = max(20.0, init_path_dist / 70.0 + 12.0)
+		_active_round_time_limit = max(35.0, init_path_dist / 65.0 + 22.0)
 	else:
 		_active_round_time_limit = max_rl_round_time_sec
 	
@@ -268,7 +268,7 @@ func reset_round() -> void:
 		p1.survival_time = 0.0
 		p1.accumulated_reward = 0.0
 		p1.is_dead = false
-		p1.modulate = Color.WHITE
+		p1.reset_invincibility()
 		p1.health_changed.emit(p1, p1.current_health, p1.max_health)
 		p1.ammo_changed.emit(p1, p1.current_ammo, p1.max_ammo, 0.0)
 		if p1.network_controller:
@@ -285,7 +285,7 @@ func reset_round() -> void:
 		p2.survival_time = 0.0
 		p2.accumulated_reward = 0.0
 		p2.is_dead = false
-		p2.modulate = Color.WHITE
+		p2.reset_invincibility()
 		p2.health_changed.emit(p2, p2.current_health, p2.max_health)
 		p2.ammo_changed.emit(p2, p2.current_ammo, p2.max_ammo, 0.0)
 		if p2.network_controller:

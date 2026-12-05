@@ -25,6 +25,7 @@ from rl_model import (
 from train_rl import (
     EnvSlot,
     OpponentPoolManager,
+    TrainingHeatmapTracker,
     V2_HAS_LOS_INDEX,
     compute_multi_env_gae,
     extract_shoot_mask,
@@ -204,6 +205,30 @@ class Stage1To3Tests(unittest.TestCase):
             for _ in range(30):
                 picked = os.path.basename(pool_mgr.sample_checkpoint_path(recent_prob=1.0, rng=rng))
                 self.assertIn(picked, ("pool_iter_1110.pt", "pool_iter_10000.pt"))
+
+    def test_training_heatmap_tracker_records_and_exports(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tracker = TrainingHeatmapTracker(out_dir=tmpdir, max_positions=100, max_bullets=50)
+            s1 = EnvSlot(env_id=0, conn=None, addr=("127.0.0.1", 1), player_id=1)
+            s2 = EnvSlot(env_id=1, conn=None, addr=("127.0.0.1", 2), player_id=2)
+
+            tracker.record_step(s1, {"position": [200.0, 200.0], "rotation": 0.0, "ammo": 5}, done=False)
+            tracker.record_step(s1, {"position": [220.0, 200.0], "rotation": 0.0, "ammo": 4}, done=False)
+            tracker.record_step(s2, {"position": [1000.0, 500.0], "rotation": 3.14, "ammo": 5}, done=False)
+            tracker.record_step(s2, {"position": [980.0, 500.0], "rotation": 3.14, "ammo": 4}, done=False)
+            tracker.record_step(s2, {}, done=True)
+
+            self.assertEqual(len(tracker.p1_positions), 2)
+            self.assertEqual(len(tracker.p2_positions), 2)
+            self.assertEqual(len(tracker.p1_bullet_paths), 1)
+            self.assertEqual(len(tracker.p2_bullet_paths), 1)
+            self.assertEqual(tracker.matches, 1)
+
+            out_path = tracker.export(iteration=50, source_label="Test Iter 50", reset_after=True)
+            self.assertIsNotNone(out_path)
+            self.assertTrue(os.path.isfile(out_path))
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "heatmap_latest.html")))
+            self.assertFalse(tracker.has_data())
 
 
 class Stage4AndPipelineTests(unittest.TestCase):

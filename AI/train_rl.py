@@ -74,6 +74,7 @@ class EnvSlot:
     opponent_path: Optional[str] = None
     opponent_episodes: int = 0
     opponent_frame_stackers: Dict[int, FrameStacker] = field(default_factory=dict)
+    last_ammo: Optional[int] = None
     states: List[torch.Tensor] = field(default_factory=list)
     actions: List[torch.Tensor] = field(default_factory=list)
     rewards: List[float] = field(default_factory=list)
@@ -214,6 +215,95 @@ class OpponentPoolManager:
         return entry
 
 
+class TrainingHeatmapTracker:
+    """
+    Thu thập trực tiếp vị trí di chuyển & phát bắn thực tế (khi ammo giảm) ngay trong vòng rollout train_rl.py
+    (0 tốn thêm tiến trình Godot, 0 làm chậm tốc độ train) và tự xuất báo cáo HTML5 Canvas định kỳ / cuối phiên.
+    """
+
+    def __init__(self, out_dir: str, max_positions: int = 8000, max_bullets: int = 800):
+        self.out_dir = out_dir
+        self.max_positions = max(100, int(max_positions))
+        self.max_bullets = max(50, int(max_bullets))
+        self.matches: int = 0
+        self.p1_positions: deque = deque(maxlen=self.max_positions)
+        self.p2_positions: deque = deque(maxlen=self.max_positions)
+        self.p1_bullet_paths: deque = deque(maxlen=self.max_bullets)
+        self.p2_bullet_paths: deque = deque(maxlen=self.max_bullets)
+
+    def reset_window(self) -> None:
+        self.matches = 0
+        self.p1_positions.clear()
+        self.p2_positions.clear()
+        self.p1_bullet_paths.clear()
+        self.p2_bullet_paths.clear()
+
+    def record_step(self, slot: EnvSlot, state_dict: dict, done: bool) -> None:
+        if done:
+            slot.last_ammo = None
+            if slot.player_id == 2:
+                self.matches += 1
+            return
+
+        pos = state_dict.get("position")
+        if not (isinstance(pos, (list, tuple)) and len(pos) >= 2):
+            return
+        px, py = float(pos[0]), float(pos[1])
+        rot = float(state_dict.get("rotation", 0.0))
+        pt = [round(px, 1), round(py, 1)]
+
+        if slot.player_id == 1:
+            self.p1_positions.append(pt)
+        else:
+            self.p2_positions.append(pt)
+
+        ammo_raw = state_dict.get("ammo")
+        if ammo_raw is not None:
+            ammo = int(ammo_raw)
+            if slot.last_ammo is not None and ammo < slot.last_ammo:
+                from heatmap_viz import trace_bullet_path
+                path = trace_bullet_path(px, py, rot, max_bounces=2)
+                if slot.player_id == 1:
+                    self.p1_bullet_paths.append(path)
+                else:
+                    self.p2_bullet_paths.append(path)
+            slot.last_ammo = ammo
+
+    def has_data(self) -> bool:
+        return bool(self.p1_positions or self.p2_positions)
+
+    def export(
+        self,
+        iteration: int,
+        source_label: str = "",
+        reset_after: bool = True,
+        write_snapshot: bool = True,
+    ) -> Optional[str]:
+        if not self.has_data():
+            return None
+        from heatmap_viz import generate_html_report
+
+        os.makedirs(self.out_dir, exist_ok=True)
+        data = {
+            "source": source_label or f"Train Iter {iteration:04d} ({self.matches} matches)",
+            "matches": self.matches,
+            "p1_positions": list(self.p1_positions),
+            "p2_positions": list(self.p2_positions),
+            "p1_bullet_paths": list(self.p1_bullet_paths),
+            "p2_bullet_paths": list(self.p2_bullet_paths),
+        }
+        latest_path = os.path.join(self.out_dir, "heatmap_latest.html")
+        generate_html_report(data, latest_path, quiet=True)
+        out_path = latest_path
+        if write_snapshot:
+            iter_path = os.path.join(self.out_dir, f"heatmap_iter_{iteration:04d}.html")
+            generate_html_report(data, iter_path, quiet=False)
+            out_path = iter_path
+        if reset_after:
+            self.reset_window()
+        return out_path
+
+
 def build_rl_model(action_mode: str, state_dim: int, hidden_dim: int) -> nn.Module:
     if action_mode == "discrete_sep":
         return SeparateDiscreteActorCriticTank(state_dim=state_dim, hidden_dim=hidden_dim)
@@ -277,8 +367,8 @@ def parse_args(argv: Optional[List[str]] = None):
         "--reward_profile",
         type=str,
         default=None,
-        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9"],
-        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Nấc 2/3: SHAPED_V8/V9)",
+        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9", "SHAPED_V10"],
+        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Self-Play: SHAPED_V8/V9/V10)",
     )
     parser.add_argument("--num_envs", type=int, default=None, help="Số môi trường Godot song song (mặc định: theo profile khi bật --launch_godot, hoặc 1 nếu mở tay)")
     parser.add_argument("--launch_godot", action="store_true", help="Tự động khởi chạy N tiến trình Godot --headless song song để tối đa tốc độ train")
@@ -320,6 +410,10 @@ def parse_args(argv: Optional[List[str]] = None):
     parser.add_argument("--resume", type=str, default=None, help="Đường dẫn checkpoint để tiếp tục huấn luyện")
     parser.add_argument("--reset_optimizer", action="store_true", help="Đặt lại Adam optimizer khi chuyển sang Nấc / Reward Profile mới")
     parser.add_argument("--metrics_path", type=str, default=None, help="File JSON lưu báo cáo chỉ số cuối phiên train")
+    # Auto Heatmap Export
+    parser.add_argument("--heatmap_dir", type=str, default="heatmaps", help="Thư mục tự động xuất heatmap HTML trong/sau khi train (để rỗng '' để tắt)")
+    parser.add_argument("--heatmap_interval", type=int, default=50, help="Tự xuất heatmap_iter_XXXX.html mỗi N vòng (0 = chỉ xuất cuối phiên, -1 = tắt)")
+    parser.add_argument("--heatmap_live_interval", type=int, default=5, help="Cập nhật heatmap_latest.html mỗi N vòng để bấm Refresh trình duyệt xem ngay (mặc định: 5)")
     return parser.parse_args(argv)
 
 
@@ -911,12 +1005,28 @@ def main(argv: Optional[List[str]] = None):
         env_slots.pop(slot.conn, None)
         print(f"[-] Socket #{slot.env_id} (P{slot.player_id}) đã ngắt kết nối (Còn lại: {len(env_slots)})")
 
+    def broadcast_pause(paused: bool) -> None:
+        payload = (json.dumps({"pause": bool(paused)}) + "\n").encode("utf-8")
+        for slot in list(env_slots.values()):
+            try:
+                slot.conn.sendall(payload)
+            except OSError:
+                close_slot(slot)
+
     run_start_wall = time.perf_counter()
     final_iteration = start_iteration - 1
     total_env_steps = 0
     total_episodes = 0
     recent_episode_rewards: deque[float] = deque(maxlen=50)
     recent_outcomes: deque[str] = deque(maxlen=50)
+    heatmap_tracker: Optional[TrainingHeatmapTracker] = None
+    last_heatmap_path: Optional[str] = None
+    if args.heatmap_dir and args.heatmap_interval >= 0:
+        heatmap_tracker = TrainingHeatmapTracker(out_dir=args.heatmap_dir)
+        print(
+            f"[+] Auto-Heatmap: ON (dir={args.heatmap_dir}, interval="
+            f"{args.heatmap_interval if args.heatmap_interval > 0 else 'end-only'})"
+        )
 
     try:
         if args.launch_godot:
@@ -1022,6 +1132,8 @@ def main(argv: Optional[List[str]] = None):
                         slot.player_id = int(state_dict.get("player_id", slot.player_id))
                         if "env_id" in packet:
                             slot.godot_env_id = int(packet["env_id"])
+                        if heatmap_tracker is not None:
+                            heatmap_tracker.record_step(slot, state_dict, done)
 
                         if args.self_play and slot.player_id == 1:
                             opponent_items.append((slot, done, state_dict))
@@ -1154,72 +1266,78 @@ def main(argv: Optional[List[str]] = None):
             rollout_dt = max(1e-3, time.perf_counter() - iter_start_time)
             steps_per_sec = step_in_rollout / rollout_dt
 
-            # --- TÍNH GAE ĐỘC LẬP CHO TỪNG ENV (CHỈ CÁC SLOT CỦA LEARNER) ---
-            learner_slots = [s for s in env_slots.values() if not (args.self_play and s.player_id == 1)]
-            packed = compute_multi_env_gae(
-                learner_slots, model, device, obs_version, args.gamma, args.gae_lambda, frame_stack=frame_stack
-            )
-            if packed is None:
-                continue
-            b_states, b_actions, b_old_log_probs, b_returns, b_advantages = packed
+            # Tạm đóng băng toàn bộ tiến trình Godot trong lúc tính GAE & cập nhật PPO
+            # (tránh xe chạy mù đâm góc tường và bị đếm timeout oan khi time_scale=16x)
+            broadcast_pause(True)
+            try:
+                # --- TÍNH GAE ĐỘC LẬP CHO TỪNG ENV (CHỈ CÁC SLOT CỦA LEARNER) ---
+                learner_slots = [s for s in env_slots.values() if not (args.self_play and s.player_id == 1)]
+                packed = compute_multi_env_gae(
+                    learner_slots, model, device, obs_version, args.gamma, args.gae_lambda, frame_stack=frame_stack
+                )
+                if packed is None:
+                    continue
+                b_states, b_actions, b_old_log_probs, b_returns, b_advantages = packed
 
-            # --- PPO UPDATE PHASE ---
-            model.train()
-            dataset_size = b_states.size(0)
-            total_p_loss = 0.0
-            total_v_loss = 0.0
-            total_kl = 0.0
-            num_updates = 0
-            early_stopped_kl = False
+                # --- PPO UPDATE PHASE ---
+                model.train()
+                dataset_size = b_states.size(0)
+                total_p_loss = 0.0
+                total_v_loss = 0.0
+                total_kl = 0.0
+                num_updates = 0
+                early_stopped_kl = False
 
-            for _ in range(ppo_epochs):
-                perm = torch.randperm(dataset_size, device=device)
-                epoch_kl_sum = 0.0
-                epoch_batches = 0
-                for start in range(0, dataset_size, batch_size):
-                    batch_idx = perm[start : start + batch_size]
+                for _ in range(ppo_epochs):
+                    perm = torch.randperm(dataset_size, device=device)
+                    epoch_kl_sum = 0.0
+                    epoch_batches = 0
+                    for start in range(0, dataset_size, batch_size):
+                        batch_idx = perm[start : start + batch_size]
 
-                    mb_states = b_states[batch_idx]
-                    mb_actions = b_actions[batch_idx]
-                    mb_old_log_probs = b_old_log_probs[batch_idx]
-                    mb_returns = b_returns[batch_idx]
-                    mb_advantages = b_advantages[batch_idx]
-                    mb_shoot_mask = extract_shoot_mask(
-                        mb_states, obs_version, args.mask_shoot_without_los
-                    )
+                        mb_states = b_states[batch_idx]
+                        mb_actions = b_actions[batch_idx]
+                        mb_old_log_probs = b_old_log_probs[batch_idx]
+                        mb_returns = b_returns[batch_idx]
+                        mb_advantages = b_advantages[batch_idx]
+                        mb_shoot_mask = extract_shoot_mask(
+                            mb_states, obs_version, args.mask_shoot_without_los
+                        )
 
-                    new_log_probs, new_values, entropy = model.evaluate_actions(
-                        mb_states, mb_actions, shoot_mask=mb_shoot_mask
-                    )
+                        new_log_probs, new_values, entropy = model.evaluate_actions(
+                            mb_states, mb_actions, shoot_mask=mb_shoot_mask
+                        )
 
-                    log_ratio = new_log_probs - mb_old_log_probs
-                    ratios = torch.exp(log_ratio)
-                    with torch.no_grad():
-                        approx_kl = ((ratios - 1.0) - log_ratio).mean().item()
+                        log_ratio = new_log_probs - mb_old_log_probs
+                        ratios = torch.exp(log_ratio)
+                        with torch.no_grad():
+                            approx_kl = ((ratios - 1.0) - log_ratio).mean().item()
 
-                    surr1 = ratios * mb_advantages
-                    surr2 = torch.clamp(ratios, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * mb_advantages
-                    policy_loss = -torch.min(surr1, surr2).mean()
+                        surr1 = ratios * mb_advantages
+                        surr2 = torch.clamp(ratios, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * mb_advantages
+                        policy_loss = -torch.min(surr1, surr2).mean()
 
-                    value_loss = F.smooth_l1_loss(new_values, mb_returns)
-                    entropy_loss = -current_entropy_coef * entropy.mean()
-                    total_loss = policy_loss + 0.5 * value_loss + entropy_loss
+                        value_loss = F.smooth_l1_loss(new_values, mb_returns)
+                        entropy_loss = -current_entropy_coef * entropy.mean()
+                        total_loss = policy_loss + 0.5 * value_loss + entropy_loss
 
-                    optimizer.zero_grad()
-                    total_loss.backward()
-                    nn.utils.clip_grad_norm_(model.parameters(), 0.5)
-                    optimizer.step()
+                        optimizer.zero_grad()
+                        total_loss.backward()
+                        nn.utils.clip_grad_norm_(model.parameters(), 0.5)
+                        optimizer.step()
 
-                    total_p_loss += policy_loss.item()
-                    total_v_loss += value_loss.item()
-                    total_kl += approx_kl
-                    epoch_kl_sum += approx_kl
-                    epoch_batches += 1
-                    num_updates += 1
+                        total_p_loss += policy_loss.item()
+                        total_v_loss += value_loss.item()
+                        total_kl += approx_kl
+                        epoch_kl_sum += approx_kl
+                        epoch_batches += 1
+                        num_updates += 1
 
-                if args.target_kl > 0.0 and epoch_batches > 0 and (epoch_kl_sum / epoch_batches) > args.target_kl:
-                    early_stopped_kl = True
-                    break
+                    if args.target_kl > 0.0 and epoch_batches > 0 and (epoch_kl_sum / epoch_batches) > args.target_kl:
+                        early_stopped_kl = True
+                        break
+            finally:
+                broadcast_pause(False)
 
             avg_p_loss = total_p_loss / max(1, num_updates)
             avg_v_loss = total_v_loss / max(1, num_updates)
@@ -1301,12 +1419,39 @@ def main(argv: Optional[List[str]] = None):
                 saved_pool_path = pool_mgr.save_snapshot(ckpt_payload, iteration)
                 pool_note = f" [Pool:{os.path.basename(saved_pool_path)}]"
 
+            # Auto-Heatmap: cập nhật heatmap_latest.html liên tục mỗi live_interval vòng,
+            # và lưu mốc heatmap_iter_XXXX.html mỗi heatmap_interval vòng (hoặc vòng cuối)
+            hm_note = ""
+            if heatmap_tracker is not None and heatmap_tracker.has_data():
+                is_snapshot_due = (
+                    (args.heatmap_interval > 0 and (run_idx + 1) % args.heatmap_interval == 0)
+                    or iteration == end_iteration
+                )
+                is_live_due = (
+                    args.heatmap_live_interval > 0 and (run_idx + 1) % args.heatmap_live_interval == 0
+                )
+                if is_snapshot_due or is_live_due:
+                    hm_label = (
+                        f"Iter {iteration:04d} | {args.reward_profile or 'SHAPED_V6'} | "
+                        f"{obs_version} | WR:{win_rate_50 * 100:.0f}% TO:{timeout_rate_50 * 100:.0f}% | R:{mean_reward_50:+.2f}"
+                    )
+                    exported_hm = heatmap_tracker.export(
+                        iteration,
+                        source_label=hm_label,
+                        reset_after=is_snapshot_due,
+                        write_snapshot=is_snapshot_due,
+                    )
+                    if exported_hm:
+                        last_heatmap_path = exported_hm
+                        if is_snapshot_due:
+                            hm_note = f" [HM:{os.path.basename(exported_hm)}]"
+
             kl_tag = "*" if early_stopped_kl else ""
             print(
                 f"[Iter {iteration:03d}/{end_iteration}] Envs:{len(learner_slots):02d} ({steps_per_sec:5.0f} st/s) | "
                 f"Steps:{total_env_steps:06d} | Ván:{total_episodes:03d} | Điểm TB:{mean_reward_50:+6.2f} | "
-                f"WR:{win_rate_50 * 100:4.0f}% | P:{avg_p_loss:+.4f} | V:{avg_v_loss:.3f} | "
-                f"KL:{avg_kl:.4f}{kl_tag} {status}{stage_note}{pool_note}"
+                f"WR:{win_rate_50 * 100:4.0f}% TO:{timeout_rate_50 * 100:3.0f}% | P:{avg_p_loss:+.4f} | V:{avg_v_loss:.3f} | "
+                f"KL:{avg_kl:.4f}{kl_tag} {status}{stage_note}{pool_note}{hm_note}"
             )
 
         elapsed_sec = round(time.perf_counter() - run_start_wall, 1)
@@ -1336,6 +1481,7 @@ def main(argv: Optional[List[str]] = None):
                 "self_play": args.self_play,
                 "save_path": os.path.abspath(args.save_path),
                 "latest_path": os.path.abspath(latest_save_path),
+                "heatmap_path": os.path.abspath(last_heatmap_path) if last_heatmap_path else None,
                 "elapsed_sec": elapsed_sec,
             },
         )
@@ -1343,9 +1489,19 @@ def main(argv: Optional[List[str]] = None):
         print("\n[+] Hoàn tất huấn luyện Multi-Env PPO!")
         print(f"[+] Mô hình tốt nhất đã lưu tại: {args.save_path}")
         print(f"[+] Mô hình vòng cuối đã lưu tại: {latest_save_path}")
+        if last_heatmap_path:
+            print(f"[+] Heatmap mới nhất đã lưu tại: {os.path.join(args.heatmap_dir, 'heatmap_latest.html')}")
 
     except KeyboardInterrupt:
         print("\n[*] Nhận Ctrl+C — đang dừng sạch các tiến trình Godot và đóng server...")
+        if heatmap_tracker is not None and heatmap_tracker.has_data() and final_iteration >= start_iteration:
+            hm_path = heatmap_tracker.export(
+                final_iteration,
+                source_label=f"Interrupted at Iter {final_iteration:04d} ({args.reward_profile or 'SHAPED_V6'})",
+                reset_after=True,
+            )
+            if hm_path:
+                print(f"[+] Đã kịp xuất Heatmap tại vòng {final_iteration}: {hm_path}")
     finally:
         for slot in list(env_slots.values()):
             close_slot(slot)

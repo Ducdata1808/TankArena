@@ -41,6 +41,7 @@ func reset_shaping_state() -> void:
 
 func _ready() -> void:
 	## Đọc tham số CLI (--port, --env-id) và khởi tạo kết nối TCP Socket nếu được bật.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--port="):
 			var p = int(arg.get_slice("=", 1))
@@ -79,6 +80,11 @@ func _physics_process(delta: float) -> void:
 			print("[%s] ĐÃ KẾT NỐI THÀNH CÔNG TỚI PYTHON AI SERVER!" % player.player_name)
 			connected_to_ai.emit()
 			
+		# Luôn đọc gói tin từ Python trước (kể cả khi đang tạm dừng PPO update)
+		_receive_actions_from_python()
+		if get_tree().paused:
+			return
+
 		if not player.is_dead:
 			# 1. Gửi State & Reward sang Python định kỳ
 			send_timer += delta
@@ -86,15 +92,14 @@ func _physics_process(delta: float) -> void:
 				send_timer = 0.0
 				_send_state_to_python(false)
 				
-			# 2. Đọc Action trả về từ Python
-			_receive_actions_from_python()
-			
-			# 3. Áp dụng Action nhận được vào xe tăng
+			# 2. Áp dụng Action nhận được vào xe tăng
 			_apply_ai_action(delta)
 		
 	elif status == StreamPeerTCP.STATUS_CONNECTING:
 		pass
 	else:
+		if get_tree().paused:
+			get_tree().paused = false
 		if is_connected_to_server:
 			is_connected_to_server = false
 			print("[%s] Đã mất kết nối tới Python AI Server." % player.player_name)
@@ -166,10 +171,16 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 				enemy = node
 
 	# 1. Potential-based approach reward (chỉ tính ngoài tầm giao tranh > combat_range_px)
-	# Khi đã ở trong tầm <= 250px, AI tự do lách ngang hoặc lùi né đạn mà không bị trừ điểm
+	# Ở V10: khi đã có LOS (approach_only_without_los=true), tắt kéo sát để tránh bám đuôi,
+	# thay bằng phạt quá gần (< 140px) và thưởng giữ cự ly giao tranh tối ưu (180 - 420px).
 	var enemy_has_los: bool = false
 	var checked_los: bool = false
 	if enemy:
+		var need_los_early: bool = bool(cfg.get("approach_only_without_los", false)) or float(cfg.get("optimal_range_los_reward", 0.0)) != 0.0
+		if need_los_early:
+			enemy_has_los = _has_line_of_sight(enemy)
+			checked_los = true
+
 		var dist_for_shaping = min_dist
 		if cfg.get("use_path_distance", false):
 			var level = get_tree().current_scene
@@ -178,17 +189,32 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 				dist_for_shaping = level.get_path_distance_px(player.global_position, enemy.global_position, use_smooth)
 
 		var effective_dist = max(dist_for_shaping, float(cfg.approach_combat_range_px))
-		if _prev_effective_dist >= 0.0:
+		var allow_approach: bool = not (bool(cfg.get("approach_only_without_los", false)) and enemy_has_los)
+		if allow_approach and _prev_effective_dist >= 0.0:
 			shaping += (_prev_effective_dist - effective_dist) * float(cfg.approach_reward_per_px)
 		_prev_effective_dist = effective_dist
 
-		# 2. Thưởng nhẹ khi nòng súng ngắm hướng về phía kẻ địch (V6: chỉ thưởng khi đang có LOS)
+		# 1b. Phạt áp sát quá gần (< too_close_range_px) để dẹp trò bám đuôi xoay vòng (V10+)
+		var too_close_px = float(cfg.get("too_close_range_px", 0.0))
+		if too_close_px > 0.0 and min_dist < too_close_px:
+			shaping += float(cfg.get("too_close_penalty", 0.0))
+
+		# 1c. Thưởng nhẹ khi đang có LOS và giữ cự ly giao tranh đẹp [min, max] (V10+)
+		var opt_rew = float(cfg.get("optimal_range_los_reward", 0.0))
+		if opt_rew != 0.0 and enemy_has_los:
+			var opt_min = float(cfg.get("optimal_range_min_px", 180.0))
+			var opt_max = float(cfg.get("optimal_range_max_px", 420.0))
+			if min_dist >= opt_min and min_dist <= opt_max:
+				shaping += opt_rew
+
+		# 2. Thưởng nhẹ khi nòng súng ngắm hướng về phía kẻ địch (V6+: chỉ thưởng khi đang có LOS)
 		var angle_to_enemy = (enemy.global_position - player.global_position).angle()
 		if abs(angle_difference(player.rotation, angle_to_enemy)) <= float(cfg.aim_angle_threshold_rad):
 			var allow_aim = true
 			if cfg.get("aim_requires_los", false):
-				enemy_has_los = _has_line_of_sight(enemy)
-				checked_los = true
+				if not checked_los:
+					enemy_has_los = _has_line_of_sight(enemy)
+					checked_los = true
 				allow_aim = enemy_has_los
 			if allow_aim:
 				shaping += float(cfg.aim_reward)
@@ -276,6 +302,9 @@ func _receive_actions_from_python() -> void:
 			
 		var json = JSON.new()
 		if json.parse(line) == OK and json.data is Dictionary:
+			if json.data.has("pause"):
+				get_tree().paused = bool(json.data["pause"])
+				continue
 			current_action = json.data
 			if current_action.has("curriculum_stage"):
 				var level = get_tree().current_scene
@@ -373,13 +402,14 @@ func _is_unsafe_shot() -> bool:
 	return false
 
 func _apply_blocked_unsafe_shot_penalty() -> void:
-	## Phạt nhẹ khi AI ra lệnh bắn nguy hiểm bị chặn để PPO học bỏ thói quen xả đạn vào tường.
+	## Phạt nhẹ khi AI ra lệnh bắn nguy hiểm bị chặn để PPO học bỏ thói quen xả đạn vào tường
+	## mà không làm AI sợ bấm nút bắn ở trạng thái an toàn.
 	var cfg = RewardProfiles.get_config()
 	if not cfg.get("use_purposeful_shooting", false):
 		return
 	var pen = float(cfg.get("blind_shot_penalty", 0.0))
 	if pen != 0.0:
-		player.add_reward(pen)
+		player.add_reward(max(-0.05, pen * 0.5))
 
 func _apply_shooting_reward(ammo_before_shot: int = 0) -> void:
 	## Tính điểm thưởng/phạt cho hành động bắn đạn (phạt nếu bắn mù khi khuất tường).

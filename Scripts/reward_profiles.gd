@@ -10,6 +10,7 @@ enum Profile {
 	SHAPED_V7,
 	SHAPED_V8,
 	SHAPED_V9,
+	SHAPED_V10,
 }
 
 static var active_profile: Profile = Profile.SHAPED_V6
@@ -35,6 +36,8 @@ static func parse_profile_name(profile_name: String) -> int:
 			return Profile.SHAPED_V8
 		"SHAPED_V9", "V9":
 			return Profile.SHAPED_V9
+		"SHAPED_V10", "V10":
+			return Profile.SHAPED_V10
 		_:
 			return -1
 
@@ -322,6 +325,51 @@ static func get_config(profile: Profile = active_profile) -> Dictionary:
 				"approach_reward_per_px": 0.002,
 				"aim_angle_threshold_rad": 0.35,
 				"aim_reward": 0.008,
+				"aim_requires_los": true,
+				"stuck_move_threshold_px": 2.0,
+				"stuck_penalty": -0.03,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 0.6,
+				"wall_collision_penalty": -0.025,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.15,
+				"blind_shot_penalty": -0.12,
+				"blind_shot_penalty_high_ammo": -0.05,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -7.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		Profile.SHAPED_V10:
+			# SHAPED_V10 (Self-Play chống bám đuôi & giữ cự ly giao tranh chuẩn):
+			# 1. Chỉ thưởng tiến gần theo BFS khi KHUẤT TƯỜNG (approach_only_without_los = true) và > 340px
+			# 2. Phạt áp sát quá gần (< 140px: -0.025/bước) để xóa hoàn toàn trò bám đuôi xoay vòng
+			# 3. Thưởng nhẹ (+0.012/bước) khi có LOS và giữ cự ly bắn tối ưu (180px - 420px)
+			# 4. Giữ đầy đủ chống camp góc (-7.0 timeout, -0.03 stuck, -0.025 wall) & chống tự dính đạn (-2.0)
+			return {
+				"name": "SHAPED_V10",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": -2.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.005,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"approach_only_without_los": true,
+				"approach_combat_range_px": 340.0,
+				"approach_reward_per_px": 0.0025,
+				"too_close_range_px": 140.0,
+				"too_close_penalty": -0.025,
+				"optimal_range_min_px": 180.0,
+				"optimal_range_max_px": 420.0,
+				"optimal_range_los_reward": 0.012,
+				"aim_angle_threshold_rad": 0.35,
+				"aim_reward": 0.01,
 				"aim_requires_los": true,
 				"stuck_move_threshold_px": 2.0,
 				"stuck_penalty": -0.03,

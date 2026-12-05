@@ -88,7 +88,8 @@ func _on_hit_area_body_entered(body: Node2D) -> void:
 func _handle_player_hit(target: Node2D, cfg: Dictionary) -> void:
 	## Trừ máu mục tiêu, cộng/trừ điểm thưởng RL cho người bắn và hủy viên đạn.
 	_has_hit = true
-	if shooter and shooter.has_method("add_reward"):
+	var target_vulnerable: bool = not bool(target.get("is_dead")) and not bool(target.get("is_invincible"))
+	if target_vulnerable and shooter and shooter.has_method("add_reward"):
 		if target != shooter:
 			if bounces >= 1:
 				shooter.add_reward(float(cfg.get("ricochet_hit_bonus", cfg.hit_enemy)))
