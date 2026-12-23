@@ -7,3 +7,12 @@
 */.venv/
 __pycache__/
 *.pyc
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# External reference repo
+killfield/

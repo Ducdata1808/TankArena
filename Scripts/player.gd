@@ -25,7 +25,7 @@ var ammo_regen_timer: float = 0.0
 
 @export var speed: float = 220.0
 @export var rotation_speed: float = 4.5
-@export var tank_controls: bool = false # false: 8-way directional, true: tank controls
+@export var tank_controls: bool = true # false: 8-way directional, true: tank controls (tiến/lùi + xoay)
 
 @export var bullet_scene: PackedScene = preload("res://Scenes/bullet.tscn")
 
@@ -70,6 +70,8 @@ var is_dead: bool = false
 func _ready() -> void:
 	## Khởi tạo thông số máu, đạn, màu sắc và thiết lập radar/recorder cho Player.
 	_ensure_input_actions()
+	set_collision_mask_value(1, true) # Va chạm với Player khác (không chồng lấn)
+	set_collision_mask_value(2, true) # Va chạm với Tường và Biên
 	current_health = max_health
 	current_ammo = max_ammo
 	add_to_group("players")

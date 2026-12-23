@@ -64,7 +64,6 @@ position = Vector2(860, 470)
 [node name="Player1" parent="." unique_id=1213403403 instance=ExtResource("2_player")]
 position = Vector2(120, 120)
 rotation = 0.785398
-ai_network_mode = true
 
 [node name="Player2" parent="." unique_id=1208151785 instance=ExtResource("2_player")]
 position = Vector2(1160, 600)

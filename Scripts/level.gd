@@ -13,7 +13,7 @@ class_name Level
 @export var use_general_random_spawn: bool = false
 @export var use_dynamic_round_timeout: bool = false
 @export var auto_curriculum_enabled: bool = false
-@export var show_game_over_when_playing: bool = false
+@export var show_game_over_when_playing: bool = true
 
 var p1_spawn_pos = Vector2(120, 120)
 var p1_spawn_rot = 0.785398

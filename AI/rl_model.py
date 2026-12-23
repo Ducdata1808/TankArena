@@ -15,18 +15,19 @@ import torch.nn as nn
 from torch.distributions import Normal, Bernoulli, Categorical
 from dataset import FEATURE_DIM, FEATURE_DIM_V2, DEFAULT_FRAME_STACK
 
-# 9 hướng di chuyển rời rạc: Đứng yên + 8 hướng đều nhau (khớp với input_dir.normalized() trong player.gd)
-DIAG = 0.70710678
+# 9 tổ hợp điều khiển xe tăng (tank_controls = true):
+# x: -1 (xoay trái), 0 (giữ góc), +1 (xoay phải)
+# y: -1 (tiến tới),  0 (đứng yên), +1 (lùi lại)
 DISCRETE_MOVE_TABLE = (
-    (0.0, 0.0),      # 0: Đứng yên
-    (1.0, 0.0),      # 1: Phải
-    (DIAG, DIAG),    # 2: Phải - Xuống
-    (0.0, 1.0),      # 3: Xuống
-    (-DIAG, DIAG),   # 4: Trái - Xuống
-    (-1.0, 0.0),     # 5: Trái
-    (-DIAG, -DIAG),  # 6: Trái - Lên
-    (0.0, -1.0),     # 7: Lên
-    (DIAG, -DIAG),   # 8: Phải - Lên
+    (0.0, 0.0),    # 0: Đứng yên
+    (1.0, 0.0),    # 1: Xoay phải tại chỗ
+    (1.0, 1.0),    # 2: Xoay phải + Lùi
+    (0.0, 1.0),    # 3: Lùi thẳng
+    (-1.0, 1.0),   # 4: Xoay trái + Lùi
+    (-1.0, 0.0),   # 5: Xoay trái tại chỗ
+    (-1.0, -1.0),  # 6: Xoay trái + Tiến
+    (0.0, -1.0),   # 7: Tiến thẳng
+    (1.0, -1.0),   # 8: Xoay phải + Tiến
 )
 NUM_DISCRETE_MOVES = len(DISCRETE_MOVE_TABLE)
 

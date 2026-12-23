@@ -25,6 +25,7 @@ var _has_prev_pos: bool = false
 var _passed_wall_1: bool = false
 var _passed_wall_2: bool = false
 var _saw_enemy_los: bool = false
+var _prev_bullet_dist: float = -1.0
 
 # Lưu hành động mới nhất nhận được từ Python
 var current_action: Dictionary = {"move_x": 0.0, "move_y": 0.0, "shoot": false}
@@ -36,6 +37,7 @@ func reset_shaping_state() -> void:
 	_passed_wall_1 = false
 	_passed_wall_2 = false
 	_saw_enemy_los = false
+	_prev_bullet_dist = -1.0
 
 func _ready() -> void:
 	## Đọc tham số CLI (--port, --env-id) và khởi tạo kết nối TCP Socket nếu được bật.
@@ -228,6 +230,22 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 	var wall_pen = float(cfg.get("wall_collision_penalty", 0.0))
 	if wall_pen != 0.0 and _is_touching_wall():
 		shaping += wall_pen
+
+	# 7. Thưởng mạnh khi né được đạn đang bay gần (< 220 px và khoảng cách tăng lên)
+	var dodge_bonus = float(cfg.get("dodge_bullet_reward", 0.0))
+	if dodge_bonus > 0.0:
+		var min_b_dist: float = INF
+		for b in get_tree().get_nodes_in_group("bullets"):
+			if b is Node2D and is_instance_valid(b):
+				var bd = player.global_position.distance_to(b.global_position)
+				if bd < min_b_dist:
+					min_b_dist = bd
+		if min_b_dist < 220.0:
+			if _prev_bullet_dist > 0.0 and min_b_dist > _prev_bullet_dist + 4.0:
+				shaping += dodge_bonus
+			_prev_bullet_dist = min_b_dist
+		else:
+			_prev_bullet_dist = -1.0
 
 	return shaping
 
