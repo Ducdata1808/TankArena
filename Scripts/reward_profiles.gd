@@ -11,6 +11,9 @@ enum Profile {
 	SHAPED_V8,
 	SHAPED_V9,
 	SHAPED_V10,
+	SHAPED_V11,
+	SHAPED_V12,
+	SHAPED_V13,
 }
 
 static var active_profile: Profile = Profile.SHAPED_V6
@@ -38,6 +41,12 @@ static func parse_profile_name(profile_name: String) -> int:
 			return Profile.SHAPED_V9
 		"SHAPED_V10", "V10":
 			return Profile.SHAPED_V10
+		"SHAPED_V11", "V11":
+			return Profile.SHAPED_V11
+		"SHAPED_V12", "V12":
+			return Profile.SHAPED_V12
+		"SHAPED_V13", "V13":
+			return Profile.SHAPED_V13
 		_:
 			return -1
 
@@ -384,6 +393,271 @@ static func get_config(profile: Profile = active_profile) -> Dictionary:
 				"aimed_shot_reward": 0.15,
 				"blind_shot_penalty": -0.12,
 				"blind_shot_penalty_high_ammo": -0.05,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -7.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		Profile.SHAPED_V11:
+			# SHAPED_V11 (3 Vòng Tròn Chiến Thuật + Hỗ trợ Xoay Tại Chỗ):
+			# - Vòng 1 (< 160px, có LOS hoặc BFS < 180px): Nguy hiểm -> phạt trượt mượt, thưởng lùi ra Vòng 2,
+			#   phạt nặng bắn ẩu (-0.18), chỉ mở cửa thoát hiểm (+0.06) khi khóa tâm <= 9° hoặc lưng sát tường.
+			# - Vùng đệm (160 - 180px): Trung hòa chống rung lắc trên biên.
+			# - Vòng 2 (180 - 420px, có LOS): An toàn tối ưu -> thưởng giữ vị trí (+0.014) & bắn chủ lực (+0.22).
+			# - Vòng 3 (420 - 720px): Giữ vị trí khi có LOS (+0.005) & nhả đạn ép góc (+0.10) khi ammo >= 3
+			#   (luôn giữ lại 2 viên hộ thân; bắn lúc ammo <= 2 bị phạt -0.16).
+			# - Xoay tại chỗ (tank_controls): Miễn stuck_penalty khi đang xoay nòng hướng về địch ở Vòng 2/3
+			#   và không bị đạn áp sát (tối đa 12 bước liên tiếp để chống camp chết góc).
+			return {
+				"name": "SHAPED_V11",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": -2.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.005,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"use_tactical_rings": true,
+				# Vòng 1: Nguy hiểm (Inner Danger Ring)
+				"ring1_danger_px": 160.0,
+				"ring1_bfs_trigger_px": 180.0,
+				"ring1_max_penalty": -0.040,
+				"ring1_retreat_reward_per_px": 0.0035,
+				"ring1_retreat_reward_cap": 0.045,
+				"ring1_advance_penalty": -0.015,
+				"ring1_emergency_aim_rad": 0.16,
+				"ring1_back_wall_clearance_px": 55.0,
+				"ring1_emergency_shot_reward": 0.06,
+				"ring1_reckless_shot_penalty": -0.18,
+				# Vòng 2: An toàn tối ưu (Middle Safe Combat Ring; 160-180px là vùng đệm)
+				"ring2_safe_min_px": 180.0,
+				"ring2_safe_max_px": 420.0,
+				"ring2_position_reward": 0.014,
+				"ring2_aim_angle_rad": 0.32,
+				"ring2_aimed_shot_reward": 0.22,
+				"ring2_blind_shot_high_ammo_penalty": -0.04,
+				"ring2_blind_shot_low_ammo_penalty": -0.15,
+				# Vòng 3: Thấy mục tiêu & Giữ vị trí / Ép góc (Outer Zoning Ring)
+				"ring3_outer_max_px": 720.0,
+				"ring3_hold_position_reward": 0.005,
+				"ring3_aim_angle_rad": 0.24,
+				"ring3_reserve_ammo": 3,
+				"ring3_zoning_shot_reward": 0.10,
+				"ring3_ricochet_ammo_threshold": 4,
+				"ring3_ricochet_shot_penalty": -0.03,
+				"ring3_low_ammo_shot_penalty": -0.16,
+				# Dẫn đường BFS khi khuất tường hoặc ngoài Vòng 3
+				"approach_only_without_los": true,
+				"approach_combat_range_px": 420.0,
+				"approach_reward_per_px": 0.0025,
+				# Ngắm nòng & né đạn
+				"aim_angle_threshold_rad": 0.32,
+				"aim_reward": 0.012,
+				"aim_requires_los": true,
+				"dodge_bullet_reward": 0.10,
+				# Hỗ trợ xoay tại chỗ không bị phạt oan stuck_penalty
+				"stuck_move_threshold_px": 2.0,
+				"stuck_penalty": -0.025,
+				"pivot_turn_min_rad": 0.05,
+				"pivot_turn_max_stationary_ticks": 12,
+				"pivot_danger_bullet_px": 220.0,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 0.6,
+				"wall_collision_penalty": -0.025,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.22,
+				"blind_shot_penalty": -0.15,
+				"blind_shot_penalty_high_ammo": -0.04,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -7.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		Profile.SHAPED_V12:
+			# SHAPED_V12 (3 Vòng Tròn Cân Bằng cho nhịp 0.08s + Egocentric + Chống bẫy cài số Lùi):
+			# 1. Cắt sạch thưởng đứng yên thụ động (ring2/ring3_position = 0.0, aim_reward = 0.002 < |time_penalty| = 0.003)
+			# 2. Giảm nửa phạt tĩnh khớp nhịp 0.08s (12.5 Hz) để Critic V(s) ổn định & dương khi đánh tốt
+			# 3. Xóa bẫy cài số Lùi vĩnh viễn: bỏ throttle_flip_penalty, thêm phạt nhẹ đi lùi vô cớ khi xa (>260px)
+			#    hoặc khuất tường (-0.004), bật lại lực kéo tiến vào tầm khi > 520px (kể cả có LOS), và thưởng nhẹ
+			#    (+0.003) khi chạy số Tiến đúng hướng la bàn BFS lúc khuất tường.
+			return {
+				"name": "SHAPED_V12",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": -2.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.003,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"use_tactical_rings": true,
+				# Vòng 1: Nguy hiểm (Inner Danger Ring)
+				"ring1_danger_px": 160.0,
+				"ring1_bfs_trigger_px": 180.0,
+				"ring1_max_penalty": -0.015,
+				"ring1_retreat_reward_per_px": 0.0025,
+				"ring1_retreat_reward_cap": 0.025,
+				"ring1_advance_penalty": -0.008,
+				"ring1_emergency_aim_rad": 0.21,
+				"ring1_back_wall_clearance_px": 55.0,
+				"ring1_emergency_shot_reward": 0.08,
+				"ring1_reckless_shot_penalty": -0.14,
+				# Vòng 2: An toàn tối ưu (0 thưởng đứng đơ, thưởng cao nhất khi BẮN)
+				"ring2_safe_min_px": 180.0,
+				"ring2_safe_max_px": 420.0,
+				"ring2_position_reward": 0.0,
+				"ring2_aim_angle_rad": 0.30,
+				"ring2_aimed_shot_reward": 0.28,
+				"ring2_blind_shot_high_ammo_penalty": -0.03,
+				"ring2_blind_shot_low_ammo_penalty": -0.14,
+				# Vòng 3: Thấy mục tiêu & Ép góc (giữ ít nhất 2 viên hộ thân)
+				"ring3_outer_max_px": 720.0,
+				"ring3_hold_position_reward": 0.0,
+				"ring3_aim_angle_rad": 0.24,
+				"ring3_reserve_ammo": 3,
+				"ring3_zoning_shot_reward": 0.12,
+				"ring3_ricochet_ammo_threshold": 4,
+				"ring3_ricochet_shot_penalty": -0.02,
+				"ring3_low_ammo_shot_penalty": -0.14,
+				# Dẫn đường BFS: kéo về tầm khi khuất tường HOẶC bị lùi quá xa > 520px (chống trôi ra góc)
+				"approach_only_without_los": true,
+				"approach_pull_dist_px": 520.0,
+				"approach_combat_range_px": 380.0,
+				"approach_reward_per_px": 0.003,
+				"nav_heading_reward": 0.003,
+				# Chống bẫy cài số Lùi vĩnh viễn & chống ôm tường/góc ở mức vừa phải cho nhịp 0.08s
+				"unnecessary_reverse_penalty": -0.004,
+				"reverse_allowed_max_px": 260.0,
+				"throttle_flip_penalty": 0.0,
+				"wall_proximity_px": 40.0,
+				"wall_proximity_penalty": -0.003,
+				"corner_camp_margin_px": 100.0,
+				"corner_camp_penalty": -0.004,
+				# Ngắm nòng & né đạn địch (tăng thưởng né đạn & phạt đứng im khi bị bắn hoặc ở Vòng 1)
+				"aim_angle_threshold_rad": 0.30,
+				"aim_reward": 0.002,
+				"aim_requires_los": true,
+				"dodge_bullet_reward": 0.12,
+				"stuck_move_threshold_px": 1.5,
+				"stuck_penalty": -0.014,
+				"stationary_under_fire_penalty": -0.025,
+				"ring1_stationary_penalty": -0.020,
+				"pivot_turn_min_rad": 0.04,
+				"pivot_turn_max_stationary_ticks": 5,
+				"pivot_danger_bullet_px": 220.0,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 0.5,
+				"wall_collision_penalty": -0.010,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.28,
+				"blind_shot_penalty": -0.14,
+				"blind_shot_penalty_high_ammo": -0.03,
+				"blind_shot_high_ammo_threshold": 3,
+				"timeout_base_penalty": -6.0,
+				"timeout_hp_diff_weight": 1.5,
+			}
+		Profile.SHAPED_V13:
+			# SHAPED_V13 (3 Vòng Thu Gọn Khớp 7 Map + Chủ Động Tấn Công & Phá Cố Thủ):
+			# 1. Thu gọn 3 vòng khớp map 1280x720 & hành lang mê cung 140-180px:
+			#    - Vòng 1 (Nguy hiểm): < 115px (dám lao qua cửa mê cung, chỉ lùi khi thực sự dí sát mặt)
+			#    - Vòng 2 (Tấn công chủ lực): 130 - 300px (thưởng bắn +0.30 + thưởng di chuyển giao tranh +0.004)
+			#    - Vòng 3 (Răn đe / ép góc): 300 - 500px (giữ lại 2 viên hộ thân)
+			# 2. Kéo tấn công chủ động: hễ địch xa > 320px (kể cả có LOS) lập tức kích hoạt lực kéo BFS (+0.004/px)
+			#    về tầm giao tranh 240px thay vì đứng cố thủ ở 450-500px.
+			# 3. Phá cố thủ vùng (Anti-Camp Anchor): phạt -0.015/bước nếu loanh quanh trong bán kính 65px quá 22 bước (~1.75s).
+			return {
+				"name": "SHAPED_V13",
+				"hit_enemy": 4.0,
+				"ricochet_hit_bonus": 5.5,
+				"self_hit_extra_penalty": -2.0,
+				"wall_bounce": 0.0,
+				"take_damage": -3.0,
+				"die": -10.0,
+				"win": 10.0,
+				"time_penalty": -0.004,
+				"use_shaping": true,
+				"use_path_distance": true,
+				"smooth_path_distance": true,
+				"use_tactical_rings": true,
+				# Vòng 1 thu gọn: < 115px (chỉ lùi khi thực sự áp sát mặt, không cản lao qua cửa mê cung)
+				"ring1_danger_px": 115.0,
+				"ring1_bfs_trigger_px": 135.0,
+				"ring1_max_penalty": -0.015,
+				"ring1_retreat_reward_per_px": 0.0025,
+				"ring1_retreat_reward_cap": 0.025,
+				"ring1_advance_penalty": -0.006,
+				"ring1_emergency_aim_rad": 0.24,
+				"ring1_back_wall_clearance_px": 55.0,
+				"ring1_emergency_shot_reward": 0.12,
+				"ring1_reckless_shot_penalty": -0.14,
+				# Vòng 2 chủ lực tấn công: 130 - 300px (vùng đệm 115 - 130px)
+				"ring2_safe_min_px": 130.0,
+				"ring2_safe_max_px": 300.0,
+				"ring2_position_reward": 0.0,
+				"ring2_aim_angle_rad": 0.32,
+				"ring2_aimed_shot_reward": 0.30,
+				"ring2_blind_shot_high_ammo_penalty": -0.03,
+				"ring2_blind_shot_low_ammo_penalty": -0.14,
+				# Vòng 3 cấu rỉa tầm trung-xa: 300 - 500px (giữ 2 viên hộ thân)
+				"ring3_outer_max_px": 500.0,
+				"ring3_hold_position_reward": 0.0,
+				"ring3_aim_angle_rad": 0.24,
+				"ring3_reserve_ammo": 3,
+				"ring3_zoning_shot_reward": 0.10,
+				"ring3_ricochet_ammo_threshold": 4,
+				"ring3_ricochet_shot_penalty": -0.02,
+				"ring3_low_ammo_shot_penalty": -0.14,
+				# Chủ động tiến công: kéo về tầm 240px ngay khi > 320px (kể cả có LOS) hoặc khuất tường
+				"approach_only_without_los": true,
+				"approach_pull_dist_px": 320.0,
+				"approach_combat_range_px": 240.0,
+				"approach_reward_per_px": 0.004,
+				"nav_heading_reward": 0.0035,
+				# Thưởng chủ động di chuyển khi đang giao tranh Vòng 2 (vừa chạy/lách vừa bắn thay vì đứng cố thủ)
+				"combat_strafe_min_speed_px": 90.0,
+				"combat_strafe_reward": 0.004,
+				# Chống cố thủ vùng (loanh quanh trong bán kính 65px quá 22 bước ~1.75s)
+				"camp_anchor_radius_px": 65.0,
+				"camp_anchor_max_ticks": 22,
+				"camp_anchor_penalty": -0.015,
+				# Chống lùi vô cớ & bám tường/góc
+				"unnecessary_reverse_penalty": -0.005,
+				"reverse_allowed_max_px": 180.0,
+				"throttle_flip_penalty": 0.0,
+				"wall_proximity_px": 40.0,
+				"wall_proximity_penalty": -0.003,
+				"corner_camp_margin_px": 100.0,
+				"corner_camp_penalty": -0.006,
+				# Ngắm nòng & né đạn địch
+				"aim_angle_threshold_rad": 0.30,
+				"aim_reward": 0.002,
+				"aim_requires_los": true,
+				"dodge_bullet_reward": 0.12,
+				"stuck_move_threshold_px": 1.5,
+				"stuck_penalty": -0.016,
+				"stationary_under_fire_penalty": -0.025,
+				"ring1_stationary_penalty": -0.020,
+				"pivot_turn_min_rad": 0.04,
+				"pivot_turn_max_stationary_ticks": 4,
+				"pivot_danger_bullet_px": 220.0,
+				"use_wall_milestones": false,
+				"wall_1_milestone_reward": 0.0,
+				"wall_2_milestone_reward": 0.0,
+				"first_los_reward": 0.5,
+				"wall_collision_penalty": -0.012,
+				"use_purposeful_shooting": true,
+				"aimed_shot_reward": 0.30,
+				"blind_shot_penalty": -0.14,
+				"blind_shot_penalty_high_ammo": -0.03,
 				"blind_shot_high_ammo_threshold": 3,
 				"timeout_base_penalty": -7.0,
 				"timeout_hp_diff_weight": 1.5,

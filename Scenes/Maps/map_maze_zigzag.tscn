@@ -1,0 +1,309 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://cy460agnv8t2k" path="res://Scripts/level.gd" id="1_level_script"]
+[ext_resource type="PackedScene" uid="uid://dtyk5nx6d1u6v" path="res://Scenes/wall.tscn" id="1_tumq0"]
+[ext_resource type="PackedScene" uid="uid://cq578hnxlp7i3" path="res://Scenes/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" uid="uid://c6s7uihud1234" path="res://Scenes/ui.tscn" id="3_ui"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_v150"]
+size = Vector2(20, 150)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_h140"]
+size = Vector2(140, 20)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_diag"]
+size = Vector2(20, 110)
+
+[node name="Level" type="Node2D"]
+script = ExtResource("1_level_script")
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 1.0
+offset_bottom = 1.0
+scale = Vector2(1280, 720)
+offset_transform_enabled = true
+color = Color(0.87058824, 1, 0.84313726, 1)
+
+[node name="Borders" type="Node2D" parent="."]
+
+[node name="Wall" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(-10, 250)
+
+[node name="Wall2" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(-10, 720)
+
+[node name="Wall3" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(1290, 250)
+
+[node name="Wall4" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(1290, 720)
+
+[node name="Wall5" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(250, -10)
+rotation = 1.5707964
+
+[node name="Wall6" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(750, -10)
+rotation = 1.5707964
+
+[node name="Wall7" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(1250, -10)
+rotation = 1.5707964
+
+[node name="Wall8" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(250, 730)
+rotation = 1.5707964
+
+[node name="Wall9" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(750, 730)
+rotation = 1.5707964
+
+[node name="Wall10" parent="Borders" instance=ExtResource("1_tumq0")]
+position = Vector2(1250, 730)
+rotation = 1.5707964
+
+[node name="Walls" type="Node2D" parent="."]
+
+[node name="Zig1_Top" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(220, 75)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig1_Top"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig1_Top"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig1_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(220, 365)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig1_Mid"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig1_Mid"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig2_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(440, 355)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig2_Mid"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig2_Mid"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig2_Bot" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(440, 645)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig2_Bot"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig2_Bot"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig3_Top" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(840, 75)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig3_Top"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig3_Top"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig3_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(840, 365)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig3_Mid"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig3_Mid"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig4_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(1060, 355)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig4_Mid"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig4_Mid"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Zig4_Bot" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(1060, 645)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig4_Bot"]
+shape = SubResource("RectangleShape2D_v150")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig4_Bot"]
+offset_left = -10.0
+offset_top = -75.0
+offset_right = 10.0
+offset_bottom = 75.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="HookTopLeft" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(440, 150)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/HookTopLeft"]
+shape = SubResource("RectangleShape2D_h140")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/HookTopLeft"]
+offset_left = -70.0
+offset_top = -10.0
+offset_right = 70.0
+offset_bottom = 10.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="HookBotRight" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(840, 570)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/HookBotRight"]
+shape = SubResource("RectangleShape2D_h140")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/HookBotRight"]
+offset_left = -70.0
+offset_top = -10.0
+offset_right = 70.0
+offset_bottom = 10.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="GateLeft" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(220, 570)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/GateLeft"]
+shape = SubResource("RectangleShape2D_h140")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/GateLeft"]
+offset_left = -70.0
+offset_top = -10.0
+offset_right = 70.0
+offset_bottom = 10.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="GateRight" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(1060, 150)
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/GateRight"]
+shape = SubResource("RectangleShape2D_h140")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/GateRight"]
+offset_left = -70.0
+offset_top = -10.0
+offset_right = 70.0
+offset_bottom = 10.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="DiagTop" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(640, 130)
+rotation = 0.7853982
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagTop"]
+shape = SubResource("RectangleShape2D_diag")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/DiagTop"]
+offset_left = -10.0
+offset_top = -55.0
+offset_right = 10.0
+offset_bottom = 55.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="DiagCenter" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(640, 360)
+rotation = -0.7853982
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagCenter"]
+shape = SubResource("RectangleShape2D_diag")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/DiagCenter"]
+offset_left = -10.0
+offset_top = -55.0
+offset_right = 10.0
+offset_bottom = 55.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="DiagBot" type="StaticBody2D" parent="Walls" groups=["walls"]]
+position = Vector2(640, 590)
+rotation = 0.7853982
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagBot"]
+shape = SubResource("RectangleShape2D_diag")
+
+[node name="ColorRect" type="ColorRect" parent="Walls/DiagBot"]
+offset_left = -10.0
+offset_top = -55.0
+offset_right = 10.0
+offset_bottom = 55.0
+color = Color(0.011764706, 0, 0, 1)
+
+[node name="Player1" parent="." instance=ExtResource("2_player")]
+position = Vector2(100, 100)
+rotation = 0.785398
+
+[node name="Player2" parent="." instance=ExtResource("2_player")]
+position = Vector2(1180, 620)
+rotation = -2.35619
+player_id = 2
+player_name = "Player 2"
+body_color = Color(0.95, 0.35, 0.2, 1)
+barrel_color = Color(0.65, 0.15, 0.1, 1)
+bullet_color = Color(1, 0.42, 0.08, 1)
+ai_network_mode = true
+
+[node name="UI" parent="." instance=ExtResource("3_ui")]

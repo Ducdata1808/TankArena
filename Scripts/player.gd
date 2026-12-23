@@ -25,6 +25,8 @@ var ammo_regen_timer: float = 0.0
 
 @export var speed: float = 220.0
 @export var rotation_speed: float = 4.5
+@export var move_accel: float = 1100.0
+@export var move_decel: float = 1400.0
 @export var tank_controls: bool = true # false: 8-way directional, true: tank controls (tiến/lùi + xoay)
 
 @export var bullet_scene: PackedScene = preload("res://Scenes/bullet.tscn")
@@ -37,7 +39,7 @@ var ammo_regen_timer: float = 0.0
 @export var sparring_bot_mode: bool = false # Bot luật cứng (quân xanh) để train RL giai đoạn 2 (mặc định TẮT)
 @export var sparring_bot_shoot_enabled: bool = true # Cho phép bot quân xanh bắn trả
 @export_range(0.3, 3.0, 0.1) var sparring_bot_shoot_interval: float = 0.9 # Chu kỳ bắn của bot quân xanh (giây)
-@export var recording_enabled: bool = true # Auto-record trajectory when not in imitation mode
+@export var recording_enabled: bool = false # Auto-record trajectory when not in imitation mode (tắt mặc định tránh ghi đè rác)
 @export var auto_save_on_game_over: bool = true
 @export var show_radar_debug: bool = false # Draw radar rays on screen
 
@@ -203,31 +205,58 @@ func _get_sparring_bot_dir(delta: float) -> Vector2:
 	_bot_shoot_timer = max(0.0, _bot_shoot_timer - delta)
 
 	# Đổi hướng định kỳ hoặc khi chạm tường để tránh kẹt
+	var has_los_enemy: bool = false
+	if enemy:
+		var space_state = get_world_2d().direct_space_state
+		var los_q = PhysicsRayQueryParameters2D.create(global_position, enemy.global_position, 2, [get_rid(), enemy.get_rid()])
+		has_los_enemy = space_state.intersect_ray(los_q).is_empty()
+
 	if _bot_dir_timer <= 0.0 or get_slide_collision_count() > 0:
-		_bot_dir_timer = randf_range(0.6, 1.5)
+		_bot_dir_timer = randf_range(0.5, 1.2)
 		if enemy:
-			var to_enemy = (enemy.global_position - global_position).normalized()
-			if min_dist > 340.0:
-				# Tiến về phía địch kèm góc lệch ngẫu nhiên để né tường
-				_bot_move_dir = to_enemy.rotated(randf_range(-0.7, 0.7))
-			elif min_dist < 180.0:
-				# Giữ khoảng cách / lách ngang
-				var side = -1.0 if randf() < 0.5 else 1.0
-				_bot_move_dir = to_enemy.rotated(side * randf_range(1.2, 2.2))
+			var level = get_tree().current_scene
+			if not has_los_enemy and level and level.has_method("get_next_path_direction"):
+				_bot_move_dir = level.get_next_path_direction(global_position, enemy.global_position)
 			else:
-				# Lượn ngang quanh tầm bắn
-				var side = -1.0 if randf() < 0.5 else 1.0
-				_bot_move_dir = to_enemy.rotated(side * randf_range(0.6, 1.4))
+				var to_enemy = (enemy.global_position - global_position).normalized()
+				if min_dist > 340.0:
+					_bot_move_dir = to_enemy.rotated(randf_range(-0.45, 0.45))
+				elif min_dist < 170.0:
+					# Lùi/lách khỏi tầm quá gần
+					var side = -1.0 if randf() < 0.5 else 1.0
+					_bot_move_dir = to_enemy.rotated(side * randf_range(1.4, 2.2))
+				else:
+					var side = -1.0 if randf() < 0.5 else 1.0
+					_bot_move_dir = to_enemy.rotated(side * randf_range(0.6, 1.3))
 		else:
 			_bot_move_dir = Vector2.from_angle(randf_range(-PI, PI))
 
-	# Bắn trả khi nòng đang hướng tương đối về phía địch
-	if enemy and sparring_bot_shoot_enabled and _bot_shoot_timer <= 0.0 and current_ammo > 0:
+	# Bắn trả khi có tầm nhìn thẳng và nòng đang hướng tương đối về phía địch
+	if enemy and has_los_enemy and sparring_bot_shoot_enabled and _bot_shoot_timer <= 0.0 and current_ammo > 0:
 		var angle_to_enemy = (enemy.global_position - global_position).angle()
 		var angle_diff = abs(angle_difference(rotation, angle_to_enemy))
-		if angle_diff <= 0.4:
+		if angle_diff <= 0.35:
 			shoot()
 			_bot_shoot_timer = sparring_bot_shoot_interval
+
+	if tank_controls:
+		# Quy đổi vector hướng World-space sang lệnh lái tank_controls (x: xoay trái/phải, y: tiến/lùi)
+		var desired_dir = _bot_move_dir
+		if enemy and has_los_enemy and min_dist >= 180.0 and min_dist <= 440.0 and _bot_shoot_timer <= 0.25:
+			# Ưu tiên xoay nòng nhắm địch khi sắp sẵn sàng bắn ở cự ly đẹp
+			desired_dir = (enemy.global_position - global_position).normalized()
+		var err = angle_difference(rotation, desired_dir.angle())
+		var steer_x: float = 0.0
+		if err < -0.12:
+			steer_x = -1.0
+		elif err > 0.12:
+			steer_x = 1.0
+		var throttle_y: float = 0.0
+		if abs(err) < 1.05:
+			throttle_y = -1.0 # Tiến tới khi mũi xe đã gần hướng đích
+		elif enemy and has_los_enemy and min_dist < 160.0 and abs(err) > 2.0:
+			throttle_y = 1.0 # Cài số lùi nếu địch đang ở ngay trước mặt
+		return Vector2(steer_x, throttle_y)
 
 	return _bot_move_dir
 
@@ -253,12 +282,13 @@ func _apply_movement(input_dir: Vector2, delta: float) -> void:
 			rotation += rotation_speed * delta
 			
 		var forward: Vector2 = Vector2.from_angle(rotation)
+		var target_vel: Vector2 = Vector2.ZERO
 		if input_dir.y < 0:
-			velocity = forward * speed
+			target_vel = forward * speed
 		elif input_dir.y > 0:
-			velocity = -forward * (speed * 0.6)
-		else:
-			velocity = Vector2.ZERO
+			target_vel = -forward * (speed * 0.6)
+		var rate: float = move_accel if target_vel.length_squared() > 1.0 else move_decel
+		velocity = velocity.move_toward(target_vel, rate * delta)
 	else:
 		if input_dir != Vector2.ZERO:
 			var normalized_dir = input_dir.normalized()
@@ -324,8 +354,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		shoot()
 
 func shoot() -> void:
-	## Bắn một viên đạn từ nòng súng nếu còn đạn và cập nhật HUD.
-	if current_ammo <= 0:
+	## Bắn một viên đạn từ nòng súng nếu còn đạn, không bị đầu nòng chui xuyên tường và cập nhật HUD.
+	if current_ammo <= 0 or is_dead:
+		return
+
+	var spawn_pos = muzzle.global_position if muzzle else (global_position + Vector2.from_angle(rotation) * 35.0)
+	# Chống lỗi đầu nòng (38px) thò xuyên qua tường mỏng 20px khi xe áp sát mặt tường
+	var space_state = get_world_2d().direct_space_state
+	var barrel_query = PhysicsRayQueryParameters2D.create(global_position, spawn_pos, 2, [get_rid()])
+	if not space_state.intersect_ray(barrel_query).is_empty():
 		return
 		
 	current_ammo -= 1
@@ -334,7 +371,6 @@ func shoot() -> void:
 	
 	if bullet_scene:
 		var bullet = bullet_scene.instantiate()
-		var spawn_pos = muzzle.global_position if muzzle else (global_position + Vector2.from_angle(rotation) * 35.0)
 		bullet.global_position = spawn_pos
 		bullet.direction = Vector2.from_angle(rotation)
 		bullet.shooter = self

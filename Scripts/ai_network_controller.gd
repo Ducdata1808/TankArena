@@ -7,11 +7,12 @@ signal disconnected_from_ai()
 @export var enabled: bool = false # Tick chọn để AI qua Socket điều khiển Player này
 @export var host: String = "127.0.0.1"
 @export var port: int = 11000
-@export var send_interval_sec: float = 0.12 # ~8.3 Hz (mỗi 0.12 giây gửi 1 lần để xe di chuyển & xoay nòng dứt khoát)
-@export var min_wall_shoot_distance: float = 95.0 # Khoảng cách tối thiểu từ đầu nòng tới tường để cho phép AI bắn
-@export var block_back_reflection_cos: float = -0.82 # Chặn bắn nếu đạn dội ngược trùng đường bắn
-@export var self_ricochet_danger_radius: float = 54.0 # Bán kính nguy hiểm quanh thân xe (50x50 + đạn + dự phòng) khi kiểm tra đạn nảy
-@export var unsafe_shot_check_max_dist: float = 680.0 # Tầm mô phỏng tối đa (px) cho kiểm tra đạn nảy 2 lần (~1.7s bay)
+@export var send_interval_sec: float = 0.08 # ~12.5 Hz (xoay ~20°/nhịp mượt mà, đi đủ 17.6px/bước & giữ tầm nhìn gamma tốt)
+@export var min_wall_shoot_distance: float = 85.0 # Khoảng cách tối thiểu từ đầu nòng tới tường để cho phép AI bắn
+@export var back_reflection_max_dist: float = 190.0 # Chỉ chặn dội ngược vuông góc khi tường thực sự gần (<190px), không chặn trong hành lang dài
+@export var block_back_reflection_cos: float = -0.82 # Chặn bắn nếu đạn dội ngược trùng đường bắn ở tầm gần
+@export var self_ricochet_danger_radius: float = 48.0 # Bán kính nguy hiểm quanh thân xe khi kiểm tra đạn nảy gần
+@export var unsafe_shot_check_max_dist: float = 340.0 # Tầm mô phỏng tối đa (px) cho kiểm tra tự dính đạn nảy (~0.85s bay)
 
 var env_id: int = -1
 var player: Player = null
@@ -28,6 +29,15 @@ var _passed_wall_1: bool = false
 var _passed_wall_2: bool = false
 var _saw_enemy_los: bool = false
 var _prev_bullet_dist: float = -1.0
+var _prev_enemy_dist: float = -1.0
+var _prev_rot: float = 0.0
+var _has_prev_rot: bool = false
+var _prev_aim_error: float = -1.0
+var _stationary_ticks: int = 0
+var _prev_move_y: float = 0.0
+var _camp_anchor_pos: Vector2 = Vector2.ZERO
+var _has_camp_anchor: bool = false
+var _camp_anchor_ticks: int = 0
 
 # Lưu hành động mới nhất nhận được từ Python
 var current_action: Dictionary = {"move_x": 0.0, "move_y": 0.0, "shoot": false}
@@ -40,6 +50,14 @@ func reset_shaping_state() -> void:
 	_passed_wall_2 = false
 	_saw_enemy_los = false
 	_prev_bullet_dist = -1.0
+	_prev_enemy_dist = -1.0
+	_has_prev_rot = false
+	_prev_aim_error = -1.0
+	_stationary_ticks = 0
+	_prev_move_y = 0.0
+	_has_camp_anchor = false
+	_camp_anchor_ticks = 0
+	current_action = {"move_x": 0.0, "move_y": 0.0, "shoot": false}
 
 func _ready() -> void:
 	## Đọc tham số CLI (--port, --env-id) và khởi tạo kết nối TCP Socket nếu được bật.
@@ -175,10 +193,15 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 	# 1. Potential-based approach reward (chỉ tính ngoài tầm giao tranh > combat_range_px)
 	# Ở V10: khi đã có LOS (approach_only_without_los=true), tắt kéo sát để tránh bám đuôi,
 	# thay bằng phạt quá gần (< 140px) và thưởng giữ cự ly giao tranh tối ưu (180 - 420px).
+	# Ở V11 (use_tactical_rings=true): hệ thống 3 vòng tròn đồng tâm (Nguy hiểm / An toàn / Giữ vị trí).
 	var enemy_has_los: bool = false
 	var checked_los: bool = false
+	var use_rings: bool = bool(cfg.get("use_tactical_rings", false))
+	var current_ring: int = -1
+	var cur_aim_error: float = -1.0
+
 	if enemy:
-		var need_los_early: bool = bool(cfg.get("approach_only_without_los", false)) or float(cfg.get("optimal_range_los_reward", 0.0)) != 0.0
+		var need_los_early: bool = use_rings or bool(cfg.get("approach_only_without_los", false)) or float(cfg.get("optimal_range_los_reward", 0.0)) != 0.0
 		if need_los_early:
 			enemy_has_los = _has_line_of_sight(enemy)
 			checked_los = true
@@ -192,26 +215,81 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 
 		var effective_dist = max(dist_for_shaping, float(cfg.approach_combat_range_px))
 		var allow_approach: bool = not (bool(cfg.get("approach_only_without_los", false)) and enemy_has_los)
+
+		if use_rings:
+			current_ring = _get_tactical_ring(min_dist, dist_for_shaping, enemy_has_los, cfg)
+			# Với 3 vòng tròn: kéo về tầm bằng BFS khi khuất tường, ngoài Vòng 3, hoặc lùi quá ngưỡng approach_pull_dist_px
+			var pull_dist = float(cfg.get("approach_pull_dist_px", float(cfg.get("ring3_outer_max_px", 720.0))))
+			allow_approach = (not enemy_has_los) or (current_ring == 4) or (min_dist > pull_dist)
+
 		if allow_approach and _prev_effective_dist >= 0.0:
 			shaping += (_prev_effective_dist - effective_dist) * float(cfg.approach_reward_per_px)
 		_prev_effective_dist = effective_dist
 
-		# 1b. Phạt áp sát quá gần (< too_close_range_px) để dẹp trò bám đuôi xoay vòng (V10+)
-		var too_close_px = float(cfg.get("too_close_range_px", 0.0))
-		if too_close_px > 0.0 and min_dist < too_close_px:
-			shaping += float(cfg.get("too_close_penalty", 0.0))
+		# Thưởng dẫn hướng nhẹ khi khuất tường và xe đang chạy số Tiến đúng hướng la bàn BFS (V12+)
+		var nav_head_rew = float(cfg.get("nav_heading_reward", 0.0))
+		if nav_head_rew != 0.0 and not enemy_has_los and float(current_action.get("move_y", 0.0)) < -0.1:
+			var level_nav = get_tree().current_scene
+			var nav_d = (enemy.global_position - player.global_position).normalized()
+			if level_nav and level_nav.has_method("get_next_path_direction"):
+				nav_d = level_nav.get_next_path_direction(player.global_position, enemy.global_position)
+			if cos(angle_difference(player.rotation, nav_d.angle())) >= 0.70:
+				shaping += nav_head_rew
 
-		# 1c. Thưởng nhẹ khi đang có LOS và giữ cự ly giao tranh đẹp [min, max] (V10+)
-		var opt_rew = float(cfg.get("optimal_range_los_reward", 0.0))
-		if opt_rew != 0.0 and enemy_has_los:
-			var opt_min = float(cfg.get("optimal_range_min_px", 180.0))
-			var opt_max = float(cfg.get("optimal_range_max_px", 420.0))
-			if min_dist >= opt_min and min_dist <= opt_max:
-				shaping += opt_rew
+		# Phạt nhẹ đi lùi vô cớ khi khuất tường hoặc địch còn xa (> reverse_allowed_max_px) và không né đạn sát (V12+)
+		var rev_pen = float(cfg.get("unnecessary_reverse_penalty", 0.0))
+		if rev_pen != 0.0 and float(current_action.get("move_y", 0.0)) > 0.1:
+			var rev_max = float(cfg.get("reverse_allowed_max_px", 260.0))
+			if (not enemy_has_los or min_dist > rev_max) and not _has_incoming_danger_bullet(220.0):
+				shaping += rev_pen
+
+		if use_rings:
+			if current_ring == 1:
+				# Vòng 1 (Nguy hiểm): phạt trượt tuyến tính theo độ áp sát + thưởng chủ động lùi ra Vòng 2.
+				# QUAN TRỌNG: Nếu xe đang kẹt trong góc chữ L hoặc sát tường sau lưng (< 75px), TẮT thưởng lùi
+				# & phạt tiến để xe không tự rúc sâu thêm vào đáy góc mà được phép lách chéo vượt thoát ra ngoài!
+				var r1_px = max(1.0, float(cfg.get("ring1_danger_px", 160.0)))
+				var danger_ratio = clamp(1.0 - (min_dist / r1_px), 0.0, 1.0)
+				shaping += float(cfg.get("ring1_max_penalty", -0.040)) * danger_ratio
+				var corner_trapped: bool = (player.radar_sensor != null and player.radar_sensor.last_corner_enclosed) or _is_backed_against_wall(75.0)
+				if _prev_enemy_dist >= 0.0 and not corner_trapped:
+					var delta_d = min_dist - _prev_enemy_dist
+					if delta_d > 0.5:
+						shaping += clamp(
+							delta_d * float(cfg.get("ring1_retreat_reward_per_px", 0.0035)),
+							0.0,
+							float(cfg.get("ring1_retreat_reward_cap", 0.045))
+						)
+					elif delta_d < -0.5:
+						shaping += float(cfg.get("ring1_advance_penalty", -0.015))
+			elif current_ring == 2 and enemy_has_los:
+				# Vòng 2 (An toàn tối ưu): thưởng giữ cự ly giao tranh chuẩn (nếu có) & thưởng di chuyển chủ động khi giao tranh (V13+)
+				shaping += float(cfg.get("ring2_position_reward", 0.014))
+				var strafe_rew = float(cfg.get("combat_strafe_reward", 0.0))
+				if strafe_rew > 0.0 and player.velocity.length() >= float(cfg.get("combat_strafe_min_speed_px", 90.0)):
+					shaping += strafe_rew
+			elif current_ring == 3 and enemy_has_los:
+				# Vòng 3 (Giữ vị trí & ép góc): thưởng nhẹ giữ tầm kiểm soát từ xa
+				shaping += float(cfg.get("ring3_hold_position_reward", 0.005))
+			_prev_enemy_dist = min_dist
+		else:
+			# 1b. Phạt áp sát quá gần (< too_close_range_px) để dẹp trò bám đuôi xoay vòng (V10)
+			var too_close_px = float(cfg.get("too_close_range_px", 0.0))
+			if too_close_px > 0.0 and min_dist < too_close_px:
+				shaping += float(cfg.get("too_close_penalty", 0.0))
+
+			# 1c. Thưởng nhẹ khi đang có LOS và giữ cự ly giao tranh đẹp [min, max] (V10)
+			var opt_rew = float(cfg.get("optimal_range_los_reward", 0.0))
+			if opt_rew != 0.0 and enemy_has_los:
+				var opt_min = float(cfg.get("optimal_range_min_px", 180.0))
+				var opt_max = float(cfg.get("optimal_range_max_px", 420.0))
+				if min_dist >= opt_min and min_dist <= opt_max:
+					shaping += opt_rew
 
 		# 2. Thưởng nhẹ khi nòng súng ngắm hướng về phía kẻ địch (V6+: chỉ thưởng khi đang có LOS)
 		var angle_to_enemy = (enemy.global_position - player.global_position).angle()
-		if abs(angle_difference(player.rotation, angle_to_enemy)) <= float(cfg.aim_angle_threshold_rad):
+		cur_aim_error = abs(angle_difference(player.rotation, angle_to_enemy))
+		if cur_aim_error <= float(cfg.aim_angle_threshold_rad):
 			var allow_aim = true
 			if cfg.get("aim_requires_los", false):
 				if not checked_los:
@@ -220,13 +298,50 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 				allow_aim = enemy_has_los
 			if allow_aim:
 				shaping += float(cfg.aim_reward)
+	else:
+		_prev_enemy_dist = -1.0
 
-	# 3. Phạt nhẹ khi đứng yên / kẹt tường
+	# 3. Phạt nhẹ khi đứng yên / kẹt tường (ở V11/V12: miễn phạt khi xoay tại chỗ ngắm địch ở Vòng 2/3,
+	#    nhưng phạt mạnh thêm nếu đứng im khi bị đạn lao vào hoặc địch đã áp sát Vòng 1)
 	if _has_prev_pos:
-		if player.global_position.distance_to(_prev_pos) < float(cfg.stuck_move_threshold_px):
-			shaping += float(cfg.stuck_penalty)
+		var moved_dist = player.global_position.distance_to(_prev_pos)
+		if moved_dist < float(cfg.stuck_move_threshold_px):
+			_stationary_ticks += 1
+			var under_fire = _has_incoming_danger_bullet(float(cfg.get("pivot_danger_bullet_px", 220.0)))
+			var exempt_pivot_turn: bool = false
+			if use_rings and _has_prev_rot and (current_ring == 2 or current_ring == 3):
+				var rot_delta = abs(angle_difference(player.rotation, _prev_rot))
+				var min_rot = float(cfg.get("pivot_turn_min_rad", 0.05))
+				var max_ticks = int(cfg.get("pivot_turn_max_stationary_ticks", 12))
+				var aim_improving = cur_aim_error >= 0.0 and _prev_aim_error >= 0.0 and cur_aim_error < (_prev_aim_error - 0.02)
+				if rot_delta >= min_rot and aim_improving and _stationary_ticks <= max_ticks and not under_fire:
+					exempt_pivot_turn = true
+			if not exempt_pivot_turn:
+				shaping += float(cfg.stuck_penalty)
+			if under_fire:
+				shaping += float(cfg.get("stationary_under_fire_penalty", 0.0))
+			if use_rings and current_ring == 1:
+				shaping += float(cfg.get("ring1_stationary_penalty", 0.0))
+		else:
+			_stationary_ticks = 0
 	_prev_pos = player.global_position
 	_has_prev_pos = true
+	_prev_rot = player.rotation
+	_has_prev_rot = true
+	_prev_aim_error = cur_aim_error
+
+	# 3b. Phạt cố thủ 1 vùng (Anti-Camp Anchor - V13+): nếu loanh quanh trong bán kính nhỏ quá lâu -> ép di chuyển tấn công
+	var camp_r = float(cfg.get("camp_anchor_radius_px", 0.0))
+	var camp_pen = float(cfg.get("camp_anchor_penalty", 0.0))
+	if camp_r > 0.0 and camp_pen != 0.0:
+		if not _has_camp_anchor or player.global_position.distance_to(_camp_anchor_pos) > camp_r:
+			_camp_anchor_pos = player.global_position
+			_has_camp_anchor = true
+			_camp_anchor_ticks = 0
+		else:
+			_camp_anchor_ticks += 1
+			if _camp_anchor_ticks > int(cfg.get("camp_anchor_max_ticks", 22)):
+				shaping += camp_pen
 
 	# 4. Cột mốc vượt tường 1 lần/ván (SHAPED_V3 / V4)
 	if cfg.get("use_wall_milestones", false):
@@ -254,17 +369,48 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 			_saw_enemy_los = true
 			shaping += los_bonus
 
-	# 6. Phạt mỗi bước đang ủi sát vào tường (V3/V4/V5)
+	# 6. Phạt mỗi bước đang ủi sát vào tường (V3+) & vùng đệm cận tường / góc chết / đảo số (V12+)
 	var wall_pen = float(cfg.get("wall_collision_penalty", 0.0))
 	if wall_pen != 0.0 and _is_touching_wall():
 		shaping += wall_pen
 
-	# 7. Thưởng mạnh khi né được đạn đang bay gần (< 220 px và khoảng cách tăng lên)
+	var wall_prox_px = float(cfg.get("wall_proximity_px", 0.0))
+	var wall_prox_pen = float(cfg.get("wall_proximity_penalty", 0.0))
+	if wall_prox_px > 0.0 and wall_prox_pen != 0.0 and player.radar_sensor:
+		var min_w = float(player.radar_sensor.last_min_wall_dist_px)
+		if min_w < wall_prox_px:
+			var prox_ratio = clamp((wall_prox_px - min_w) / max(1.0, wall_prox_px - 25.0), 0.0, 1.0)
+			shaping += wall_prox_pen * prox_ratio
+
+	var corner_margin = float(cfg.get("corner_camp_margin_px", 0.0))
+	var corner_pen = float(cfg.get("corner_camp_penalty", 0.0))
+	if corner_pen != 0.0:
+		var in_outer_corner: bool = false
+		if corner_margin > 0.0:
+			var arena_sz = player.radar_sensor.arena_size if player.radar_sensor else Vector2(1280.0, 720.0)
+			var near_x = player.global_position.x < corner_margin or player.global_position.x > (arena_sz.x - corner_margin)
+			var near_y = player.global_position.y < corner_margin or player.global_position.y > (arena_sz.y - corner_margin)
+			in_outer_corner = near_x and near_y
+		var in_any_l_corner: bool = player.radar_sensor != null and player.radar_sensor.last_corner_enclosed
+		if in_outer_corner or in_any_l_corner:
+			shaping += corner_pen
+
+	var flip_pen = float(cfg.get("throttle_flip_penalty", 0.0))
+	var cur_move_y = float(current_action.get("move_y", 0.0))
+	if flip_pen != 0.0 and (_prev_move_y * cur_move_y) < -0.25:
+		shaping += flip_pen
+	if abs(cur_move_y) > 0.1:
+		_prev_move_y = cur_move_y
+
+	# 7. Thưởng khi né được đạn ĐỊCH đang bay gần (< 220 px và khoảng cách tăng lên; bỏ qua đạn mình mới bắn!)
 	var dodge_bonus = float(cfg.get("dodge_bullet_reward", 0.0))
 	if dodge_bonus > 0.0:
 		var min_b_dist: float = INF
 		for b in get_tree().get_nodes_in_group("bullets"):
 			if b is Node2D and is_instance_valid(b):
+				if "shooter" in b and "bounces" in b:
+					if b.shooter == player and int(b.bounces) == 0:
+						continue
 				var bd = player.global_position.distance_to(b.global_position)
 				if bd < min_b_dist:
 					min_b_dist = bd
@@ -276,6 +422,60 @@ func _compute_shaping_reward(cfg: Dictionary) -> float:
 			_prev_bullet_dist = -1.0
 
 	return shaping
+
+func _get_tactical_ring(dist_px: float, bfs_dist_px: float, has_los: bool, cfg: Dictionary) -> int:
+	## Phân loại mục tiêu theo 3 vòng tròn đồng tâm (SHAPED_V11):
+	## 1 = Vòng nguy hiểm (<160px có LOS hoặc BFS <180px), 0 = Vùng đệm (160-180px),
+	## 2 = Vòng an toàn bắn (180-420px), 3 = Vòng ngoài giữ vị trí (420-720px), 4 = Ngoài tầm (>720px).
+	var r1_px = float(cfg.get("ring1_danger_px", 160.0))
+	var r1_bfs = float(cfg.get("ring1_bfs_trigger_px", 180.0))
+	var r2_min = float(cfg.get("ring2_safe_min_px", 180.0))
+	var r2_max = float(cfg.get("ring2_safe_max_px", 420.0))
+	var r3_max = float(cfg.get("ring3_outer_max_px", 720.0))
+
+	if dist_px < r1_px and (has_los or bfs_dist_px < r1_bfs):
+		return 1
+	if dist_px < r2_min:
+		return 0
+	if dist_px <= r2_max:
+		return 2
+	if dist_px <= r3_max:
+		return 3
+	return 4
+
+func _is_backed_against_wall(clearance_px: float) -> bool:
+	## Kiểm tra xem phía sau lưng xe có vướng tường trong phạm vi clearance_px không.
+	if not player or clearance_px <= 0.0:
+		return false
+	var space_state = player.get_world_2d().direct_space_state
+	var back_dir = -Vector2.from_angle(player.rotation)
+	var query = PhysicsRayQueryParameters2D.create(
+		player.global_position,
+		player.global_position + back_dir * clearance_px,
+		2,
+		[player.get_rid()]
+	)
+	return not space_state.intersect_ray(query).is_empty()
+
+func _has_incoming_danger_bullet(danger_dist_px: float) -> bool:
+	## Kiểm tra xem có viên đạn nguy hiểm nào đang bay áp sát xe không.
+	if not player or danger_dist_px <= 0.0:
+		return false
+	for b in get_tree().get_nodes_in_group("bullets"):
+		if b is Node2D and is_instance_valid(b):
+			if "shooter" in b and "bounces" in b:
+				if b.shooter == player and int(b.bounces) == 0:
+					continue
+			var delta_b = player.global_position - b.global_position
+			var dist_b = delta_b.length()
+			if dist_b < danger_dist_px:
+				if dist_b < 110.0:
+					return true
+				if "velocity" in b and dist_b > 1e-4:
+					var b_vel: Vector2 = b.velocity
+					if b_vel.dot(delta_b / dist_b) > 50.0:
+						return true
+	return false
 
 func _has_line_of_sight(enemy: Player) -> bool:
 	## Kiểm tra xem có đường nhìn thẳng (không bị tường chắn) tới kẻ địch hay không.
@@ -328,7 +528,7 @@ func _receive_actions_from_python() -> void:
 				var level = get_tree().current_scene
 				if level and level.has_method("apply_curriculum_stage"):
 					level.apply_curriculum_stage(int(current_action["curriculum_stage"]))
-			if current_action.get("shoot", false):
+			if current_action.get("shoot", false) and not player.is_dead and not get_tree().paused:
 				var ammo_before_shot = player.current_ammo
 				if not _is_unsafe_shot():
 					var had_ammo = ammo_before_shot > 0
@@ -362,10 +562,22 @@ func _is_unsafe_shot() -> bool:
 	if not space_state.intersect_ray(muzzle_q).is_empty():
 		return true
 
+	# 0b. Ưu tiên mở khóa bắn nếu có kẻ địch trong nón ngắm hẹp (<= 12°), có LOS và đứng gần hơn tường trước mặt
+	var wall_ahead_q = PhysicsRayQueryParameters2D.create(muzzle_pos, muzzle_pos + shoot_dir * 600.0, 2, [player])
+	var wall_ahead_hit = space_state.intersect_ray(wall_ahead_q)
+	var wall_ahead_dist = muzzle_pos.distance_to(wall_ahead_hit.position) if not wall_ahead_hit.is_empty() else 600.0
+	if wall_ahead_dist >= min_wall_shoot_distance:
+		for node in get_tree().get_nodes_in_group("players"):
+			if node is Player and node != player and not node.is_dead:
+				var d_enemy = center_pos.distance_to(node.global_position)
+				var ang_err = abs(angle_difference(player.rotation, (node.global_position - center_pos).angle()))
+				if ang_err <= 0.21 and d_enemy < (wall_ahead_dist + 40.0) and _has_line_of_sight(node):
+					return false
+
 	var seg_start = muzzle_pos
 	var ray_dir = shoot_dir
 	var traveled: float = 0.0
-	var max_dist: float = max(unsafe_shot_check_max_dist, min_wall_shoot_distance + 100.0)
+	var max_dist: float = max(unsafe_shot_check_max_dist, min_wall_shoot_distance + 60.0)
 	const BULLET_SPEED: float = 400.0
 
 	for bounce_idx in range(3):
@@ -379,7 +591,7 @@ func _is_unsafe_shot() -> bool:
 		var seg_end = hit.position if not hit.is_empty() else seg_end_target
 		var collider = hit.get("collider") if not hit.is_empty() else null
 
-		# Sau lần nảy 1 hoặc 2: kiểm tra tia phản xạ có cắt vào vị trí hiện tại hoặc vị trí dự đoán của chính xe không
+		# Sau lần nảy 1 hoặc 2 trong tầm gần (<= max_dist): kiểm tra tia phản xạ có cắt vào thân xe không
 		if bounce_idx >= 1:
 			if collider == player:
 				return true
@@ -389,7 +601,7 @@ func _is_unsafe_shot() -> bool:
 			var seg_len = seg_vec.length()
 			if seg_len > 1e-4:
 				var proj_t = clamp((center_pos - seg_start).dot(seg_vec) / (seg_len * seg_len), 0.0, 1.0)
-				var t_arrive = clamp((traveled + proj_t * seg_len) / BULLET_SPEED, 0.0, 0.7)
+				var t_arrive = clamp((traveled + proj_t * seg_len) / BULLET_SPEED, 0.0, 0.55)
 				var pred_pos = center_pos + player.velocity * t_arrive
 				if _dist_point_to_segment(pred_pos, seg_start, seg_end) < self_ricochet_danger_radius:
 					return true
@@ -409,8 +621,8 @@ func _is_unsafe_shot() -> bool:
 			# 1. Tường quá gần ngay trước đầu nòng
 			if min_wall_shoot_distance > 0.0 and hit_dist < min_wall_shoot_distance:
 				return true
-			# 2. Đạn dội ngược gần vuông góc ngay lần nảy đầu
-			if ray_dir.dot(reflected_dir) <= block_back_reflection_cos:
+			# 2. Chỉ chặn đạn dội ngược vuông góc khi bức tường thực sự gần (< back_reflection_max_dist)
+			if hit_dist < back_reflection_max_dist and ray_dir.dot(reflected_dir) <= block_back_reflection_cos:
 				return true
 
 		traveled += hit_dist
@@ -443,6 +655,50 @@ func _apply_shooting_reward(ammo_before_shot: int = 0) -> void:
 			if d < min_dist:
 				min_dist = d
 				enemy = node
+
+	if enemy and bool(cfg.get("use_tactical_rings", false)):
+		var enemy_has_los = _has_line_of_sight(enemy)
+		var bfs_dist = min_dist
+		var level = get_tree().current_scene
+		if level and level.has_method("get_path_distance_px"):
+			bfs_dist = level.get_path_distance_px(player.global_position, enemy.global_position, true)
+		var ring = _get_tactical_ring(min_dist, bfs_dist, enemy_has_los, cfg)
+		var angle_to_enemy = (enemy.global_position - player.global_position).angle()
+		var aim_err = abs(angle_difference(player.rotation, angle_to_enemy))
+
+		if ring == 1:
+			# Vòng 1 (Nguy hiểm): hạn chế bắn bừa; chỉ mở cửa thoát hiểm khi khóa tâm cực chuẩn (<=9°)
+			# hoặc lưng đã sát tường không thể lùi thêm.
+			var emergency_aim = float(cfg.get("ring1_emergency_aim_rad", 0.16))
+			var back_wall_px = float(cfg.get("ring1_back_wall_clearance_px", 55.0))
+			var r2_aim = float(cfg.get("ring2_aim_angle_rad", 0.32))
+			if enemy_has_los and (aim_err <= emergency_aim or (_is_backed_against_wall(back_wall_px) and aim_err <= r2_aim)):
+				player.add_reward(float(cfg.get("ring1_emergency_shot_reward", 0.06)))
+			else:
+				player.add_reward(float(cfg.get("ring1_reckless_shot_penalty", -0.18)))
+			return
+
+		if ring == 0 or ring == 2:
+			# Vòng 2 (An toàn tối ưu) & vùng đệm: khuyến khích dứt điểm khi có LOS, cho phép bắn nảy tường khi dư đạn
+			if enemy_has_los and aim_err <= float(cfg.get("ring2_aim_angle_rad", 0.32)):
+				player.add_reward(float(cfg.get("ring2_aimed_shot_reward", 0.22)))
+			elif ammo_before_shot >= int(cfg.get("blind_shot_high_ammo_threshold", 3)):
+				player.add_reward(float(cfg.get("ring2_blind_shot_high_ammo_penalty", -0.04)))
+			else:
+				player.add_reward(float(cfg.get("ring2_blind_shot_low_ammo_penalty", -0.15)))
+			return
+
+		# Vòng 3 (Giữ vị trí & ép góc) và ngoài Vòng 3: luôn giữ lại ít nhất 2 viên hộ thân (reserve = 3)
+		var reserve_ammo = int(cfg.get("ring3_reserve_ammo", 3))
+		if ammo_before_shot < reserve_ammo:
+			player.add_reward(float(cfg.get("ring3_low_ammo_shot_penalty", -0.16)))
+		elif ring == 3 and enemy_has_los and aim_err <= float(cfg.get("ring3_aim_angle_rad", 0.24)):
+			player.add_reward(float(cfg.get("ring3_zoning_shot_reward", 0.10)))
+		elif ammo_before_shot >= int(cfg.get("ring3_ricochet_ammo_threshold", 4)):
+			player.add_reward(float(cfg.get("ring3_ricochet_shot_penalty", -0.03)))
+		else:
+			player.add_reward(float(cfg.get("ring3_low_ammo_shot_penalty", -0.16)))
+		return
 
 	if enemy and _has_line_of_sight(enemy):
 		var angle_to_enemy = (enemy.global_position - player.global_position).angle()

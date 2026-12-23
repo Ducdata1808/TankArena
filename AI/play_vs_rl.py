@@ -315,16 +315,17 @@ def main(argv: Optional[list] = None):
                     move_y = float(np.clip(action_t[0, 1].item(), -1.0, 1.0))
                     shoot = bool(action_t[0, 2].item() >= 0.5)
 
-                if done and stacker is not None:
-                    stacker.reset()
-
-                if step % 60 == 1:
-                    print(
-                        f"[{player_label} Step {step:04d}] RL Bot ({action_mode}/{obs_version}) -> "
-                        f"Move: ({move_x:+.2f}, {move_y:+.2f}) | Shoot: {shoot}"
-                    )
-
-                resp = {"move_x": round(move_x, 2), "move_y": round(move_y, 2), "shoot": shoot}
+                if done:
+                    if stacker is not None:
+                        stacker.reset()
+                    resp = {"move_x": 0.0, "move_y": 0.0, "shoot": False}
+                else:
+                    if step % 60 == 1:
+                        print(
+                            f"[{player_label} Step {step:04d}] RL Bot ({action_mode}/{obs_version}) -> "
+                            f"Move: ({move_x:+.2f}, {move_y:+.2f}) | Shoot: {shoot}"
+                        )
+                    resp = {"move_x": round(move_x, 2), "move_y": round(move_y, 2), "shoot": shoot}
                 conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
         except Exception as e:
             if not stop_event.is_set():

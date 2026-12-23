@@ -156,7 +156,8 @@ class SeparateDiscreteActorCriticTank(nn.Module):
         move_logits, shoot_logits, value = self.forward(state)
         temp = max(1e-3, float(temperature))
         scaled_move_logits = move_logits if (deterministic or abs(temp - 1.0) < 1e-6) else (move_logits / temp)
-        scaled_shoot_logits = shoot_logits if (deterministic or abs(temp - 1.0) < 1e-6) else (shoot_logits / temp)
+        # Chỉ áp temperature lên move_logits (không chia shoot_logits để tránh bóp nghẹt xác suất bắn khi temp < 1.0)
+        scaled_shoot_logits = shoot_logits if (deterministic or temp <= 1.0) else (shoot_logits / temp)
 
         move_dist = Categorical(logits=scaled_move_logits)
         shoot_dist = Bernoulli(logits=scaled_shoot_logits)
@@ -290,7 +291,8 @@ class DiscreteActorCriticTank(nn.Module):
         move_logits, shoot_logits, value = self.forward(state)
         temp = max(1e-3, float(temperature))
         scaled_move_logits = move_logits if (deterministic or abs(temp - 1.0) < 1e-6) else (move_logits / temp)
-        scaled_shoot_logits = shoot_logits if (deterministic or abs(temp - 1.0) < 1e-6) else (shoot_logits / temp)
+        # Chỉ áp temperature lên move_logits (không chia shoot_logits để tránh bóp nghẹt xác suất bắn khi temp < 1.0)
+        scaled_shoot_logits = shoot_logits if (deterministic or temp <= 1.0) else (shoot_logits / temp)
 
         move_dist = Categorical(logits=scaled_move_logits)
         shoot_dist = Bernoulli(logits=scaled_shoot_logits)

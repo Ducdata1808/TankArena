@@ -219,17 +219,63 @@ class TrainingHeatmapTracker:
     """
     Thu thập trực tiếp vị trí di chuyển & phát bắn thực tế (khi ammo giảm) ngay trong vòng rollout train_rl.py
     (0 tốn thêm tiến trình Godot, 0 làm chậm tốc độ train) và tự xuất báo cáo HTML5 Canvas định kỳ / cuối phiên.
+    Hỗ trợ tách dữ liệu riêng theo từng bản đồ khi train đa bản đồ (--scenes all), vẽ đúng tường thật của từng map,
+    xuất Dashboard tổng hợp + file từng map + lịch sử chỉ số JSON (summary_history.json) để phân tích sau khi train.
     """
 
-    def __init__(self, out_dir: str, max_positions: int = 8000, max_bullets: int = 800):
+    def __init__(
+        self,
+        out_dir: str,
+        max_positions: int = 8000,
+        max_bullets: int = 800,
+        scenes: Optional[List[str]] = None,
+        project_dir: Optional[str] = None,
+    ):
         self.out_dir = out_dir
         self.max_positions = max(100, int(max_positions))
         self.max_bullets = max(50, int(max_bullets))
+        self.project_dir = project_dir or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        self.scenes: List[str] = list(scenes) if scenes else ["Scenes/level.tscn"]
+        self.multi_map: bool = len(self.scenes) > 1
+
         self.matches: int = 0
         self.p1_positions: deque = deque(maxlen=self.max_positions)
         self.p2_positions: deque = deque(maxlen=self.max_positions)
         self.p1_bullet_paths: deque = deque(maxlen=self.max_bullets)
         self.p2_bullet_paths: deque = deque(maxlen=self.max_bullets)
+
+        from heatmap_viz import parse_walls_from_tscn
+        self._map_order: List[str] = []
+        self._map_walls: Dict[str, List[dict]] = {}
+        self._map_buckets: Dict[str, dict] = {}
+        per_map_pos = max(1000, self.max_positions // max(1, len(self.scenes))) if self.multi_map else self.max_positions
+        per_map_bul = max(150, self.max_bullets // max(1, len(self.scenes))) if self.multi_map else self.max_bullets
+        self._per_map_pos = per_map_pos
+        self._per_map_bul = per_map_bul
+
+        for sc in self.scenes:
+            mname = os.path.splitext(os.path.basename(sc))[0]
+            if mname in self._map_buckets:
+                continue
+            self._map_order.append(mname)
+            sc_abs = sc if os.path.isabs(sc) else os.path.join(self.project_dir, sc)
+            self._map_walls[mname] = parse_walls_from_tscn(sc_abs)
+            self._map_buckets[mname] = {
+                "scene": sc,
+                "matches": 0,
+                "p1_positions": deque(maxlen=per_map_pos),
+                "p2_positions": deque(maxlen=per_map_pos),
+                "p1_bullet_paths": deque(maxlen=per_map_bul),
+                "p2_bullet_paths": deque(maxlen=per_map_bul),
+            }
+        self._history: List[dict] = []
+
+    def _map_name_for_slot(self, slot: EnvSlot) -> str:
+        if not self._map_order:
+            return "level"
+        env_idx = slot.godot_env_id if slot.godot_env_id >= 0 else max(0, slot.env_id)
+        sc = self.scenes[env_idx % len(self.scenes)]
+        return os.path.splitext(os.path.basename(sc))[0]
 
     def reset_window(self) -> None:
         self.matches = 0
@@ -237,12 +283,23 @@ class TrainingHeatmapTracker:
         self.p2_positions.clear()
         self.p1_bullet_paths.clear()
         self.p2_bullet_paths.clear()
+        for b in self._map_buckets.values():
+            b["matches"] = 0
+            b["p1_positions"].clear()
+            b["p2_positions"].clear()
+            b["p1_bullet_paths"].clear()
+            b["p2_bullet_paths"].clear()
 
     def record_step(self, slot: EnvSlot, state_dict: dict, done: bool) -> None:
+        mname = self._map_name_for_slot(slot)
+        bucket = self._map_buckets.get(mname)
+
         if done:
             slot.last_ammo = None
             if slot.player_id == 2:
                 self.matches += 1
+                if bucket is not None:
+                    bucket["matches"] += 1
             return
 
         pos = state_dict.get("position")
@@ -254,23 +311,53 @@ class TrainingHeatmapTracker:
 
         if slot.player_id == 1:
             self.p1_positions.append(pt)
+            if bucket is not None:
+                bucket["p1_positions"].append(pt)
         else:
             self.p2_positions.append(pt)
+            if bucket is not None:
+                bucket["p2_positions"].append(pt)
 
         ammo_raw = state_dict.get("ammo")
         if ammo_raw is not None:
             ammo = int(ammo_raw)
             if slot.last_ammo is not None and ammo < slot.last_ammo:
                 from heatmap_viz import trace_bullet_path
-                path = trace_bullet_path(px, py, rot, max_bounces=2)
+                walls = self._map_walls.get(mname)
+                path = trace_bullet_path(px, py, rot, max_bounces=2, walls=walls)
                 if slot.player_id == 1:
                     self.p1_bullet_paths.append(path)
+                    if bucket is not None:
+                        bucket["p1_bullet_paths"].append(path)
                 else:
                     self.p2_bullet_paths.append(path)
+                    if bucket is not None:
+                        bucket["p2_bullet_paths"].append(path)
             slot.last_ammo = ammo
 
     def has_data(self) -> bool:
         return bool(self.p1_positions or self.p2_positions)
+
+    def _compute_bucket_stats(self, mname: str, b: dict) -> dict:
+        pts = list(b["p2_positions"]) or list(b["p1_positions"])
+        n = len(pts)
+        if n > 0:
+            center = round(sum(1 for x, y in pts if 360 <= x <= 920 and 160 <= y <= 560) / n * 100.0, 1)
+            border = round(sum(1 for x, y in pts if x < 60 or x > 1220 or y < 60 or y > 660) / n * 100.0, 1)
+            corner = round(sum(1 for x, y in pts if (x < 140 or x > 1140) and (y < 140 or y > 580)) / n * 100.0, 1)
+        else:
+            center = border = corner = 0.0
+        return {
+            "map": mname,
+            "matches": b["matches"],
+            "p1_samples": len(b["p1_positions"]),
+            "p2_samples": len(b["p2_positions"]),
+            "p1_shots": len(b["p1_bullet_paths"]),
+            "p2_shots": len(b["p2_bullet_paths"]),
+            "center_pct": center,
+            "border_pct": border,
+            "corner_pct": corner,
+        }
 
     def export(
         self,
@@ -281,24 +368,77 @@ class TrainingHeatmapTracker:
     ) -> Optional[str]:
         if not self.has_data():
             return None
-        from heatmap_viz import generate_html_report
+        from heatmap_viz import generate_html_report, generate_multi_map_dashboard
 
         os.makedirs(self.out_dir, exist_ok=True)
-        data = {
-            "source": source_label or f"Train Iter {iteration:04d} ({self.matches} matches)",
-            "matches": self.matches,
-            "p1_positions": list(self.p1_positions),
-            "p2_positions": list(self.p2_positions),
-            "p1_bullet_paths": list(self.p1_bullet_paths),
-            "p2_bullet_paths": list(self.p2_bullet_paths),
-        }
+        label = source_label or f"Train Iter {iteration:04d} ({self.matches} matches)"
         latest_path = os.path.join(self.out_dir, "heatmap_latest.html")
-        generate_html_report(data, latest_path, quiet=True)
-        out_path = latest_path
-        if write_snapshot:
-            iter_path = os.path.join(self.out_dir, f"heatmap_iter_{iteration:04d}.html")
-            generate_html_report(data, iter_path, quiet=False)
-            out_path = iter_path
+
+        if self.multi_map:
+            reports: List[dict] = []
+            per_map_stats: List[dict] = []
+            for mname in self._map_order:
+                b = self._map_buckets[mname]
+                rep = {
+                    "source": f"{mname} | {label}",
+                    "map_name": mname,
+                    "scene": b["scene"],
+                    "walls": self._map_walls.get(mname, []),
+                    "matches": b["matches"],
+                    "p1_positions": list(b["p1_positions"]),
+                    "p2_positions": list(b["p2_positions"]),
+                    "p1_bullet_paths": list(b["p1_bullet_paths"]),
+                    "p2_bullet_paths": list(b["p2_bullet_paths"]),
+                }
+                reports.append(rep)
+                per_map_stats.append(self._compute_bucket_stats(mname, b))
+
+            generate_multi_map_dashboard(reports, latest_path, quiet=True)
+            out_path = latest_path
+            if write_snapshot:
+                iter_path = os.path.join(self.out_dir, f"heatmap_iter_{iteration:04d}.html")
+                generate_multi_map_dashboard(reports, iter_path, quiet=False)
+                out_path = iter_path
+                # Xuất kèm file riêng từng map mới nhất trong <out_dir>/maps/
+                maps_out = os.path.join(self.out_dir, "maps")
+                os.makedirs(maps_out, exist_ok=True)
+                for rep in reports:
+                    if rep["p1_positions"] or rep["p2_positions"]:
+                        generate_html_report(
+                            rep,
+                            os.path.join(maps_out, f"heatmap_{rep['map_name']}.html"),
+                            quiet=True,
+                        )
+                self._history.append({
+                    "iteration": iteration,
+                    "label": label,
+                    "total_matches": self.matches,
+                    "maps": per_map_stats,
+                })
+                hist_path = os.path.join(self.out_dir, "summary_history.json")
+                tmp_hist = f"{hist_path}.tmp.{os.getpid()}"
+                with open(tmp_hist, "w", encoding="utf-8") as f:
+                    json.dump(self._history, f, ensure_ascii=False, indent=2)
+                os.replace(tmp_hist, hist_path)
+        else:
+            only_map = self._map_order[0] if self._map_order else "level"
+            data = {
+                "source": label,
+                "map_name": only_map,
+                "walls": self._map_walls.get(only_map, []),
+                "matches": self.matches,
+                "p1_positions": list(self.p1_positions),
+                "p2_positions": list(self.p2_positions),
+                "p1_bullet_paths": list(self.p1_bullet_paths),
+                "p2_bullet_paths": list(self.p2_bullet_paths),
+            }
+            generate_html_report(data, latest_path, quiet=True)
+            out_path = latest_path
+            if write_snapshot:
+                iter_path = os.path.join(self.out_dir, f"heatmap_iter_{iteration:04d}.html")
+                generate_html_report(data, iter_path, quiet=False)
+                out_path = iter_path
+
         if reset_after:
             self.reset_window()
         return out_path
@@ -367,8 +507,8 @@ def parse_args(argv: Optional[List[str]] = None):
         "--reward_profile",
         type=str,
         default=None,
-        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9", "SHAPED_V10"],
-        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Self-Play: SHAPED_V8/V9/V10)",
+        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9", "SHAPED_V10", "SHAPED_V11", "SHAPED_V12", "SHAPED_V13"],
+        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Self-Play: SHAPED_V8/V9/V10, 3-Ring: SHAPED_V11/V12/V13)",
     )
     parser.add_argument("--num_envs", type=int, default=None, help="Số môi trường Godot song song (mặc định: theo profile khi bật --launch_godot, hoặc 1 nếu mở tay)")
     parser.add_argument("--launch_godot", action="store_true", help="Tự động khởi chạy N tiến trình Godot --headless song song để tối đa tốc độ train")
@@ -379,6 +519,12 @@ def parse_args(argv: Optional[List[str]] = None):
     parser.add_argument("--max_round_time", type=float, default=None, help="Giới hạn thời gian tối đa 1 ván (giây) gửi cho Godot")
     parser.add_argument("--dynamic_timeout", action="store_true", help="Bật timeout động theo khoảng cách BFS lúc spawn (Nấc 3 / đa bản đồ)")
     parser.add_argument("--general_spawn", action="store_true", help="Bật random spawn tổng quát từ _walkable_cells của PathDistanceGrid (Nấc 3)")
+    parser.add_argument(
+        "--scenes",
+        type=str,
+        default=None,
+        help="Danh sách scene bản đồ để train song song: 'all' (level.tscn + mọi Scenes/Maps/*.tscn) hoặc danh sách cách nhau bằng dấu phẩy (vd: 'level,map_cross,map_pillars')",
+    )
     parser.add_argument("--port", type=int, default=PORT, help="Cổng TCP lắng nghe Godot (mặc định: 11000)")
     parser.add_argument("--iterations", type=int, default=200, help="Tổng số vòng cập nhật chính sách (iterations)")
     parser.add_argument("--rollout_steps", type=int, default=None, help="Tổng số bước thu thập cho mỗi vòng PPO (mặc định theo profile)")
@@ -390,13 +536,14 @@ def parse_args(argv: Optional[List[str]] = None):
     parser.add_argument("--entropy_end", type=float, default=0.004, help="Hệ số Entropy cuối để hành động dứt khoát")
     parser.add_argument("--target_kl", type=float, default=0.02, help="Ngưỡng KL Early Stopping (0 để tắt)")
     parser.add_argument("--no_anneal", action="store_true", help="Tắt giảm dần Learning Rate & Entropy")
-    parser.add_argument("--gamma", type=float, default=0.99, help="Hệ số chiết khấu phần thưởng (Discount Factor)")
+    parser.add_argument("--gamma", type=float, default=0.993, help="Hệ số chiết khấu phần thưởng (Discount Factor, mặc định: 0.993)")
     parser.add_argument("--gae_lambda", type=float, default=0.95, help="Hệ số GAE lambda")
     parser.add_argument("--clip_eps", type=float, default=0.2, help="Hệ số cắt PPO Clipping epsilon")
     # Curriculum (Nấc 0 & Nấc 1)
     parser.add_argument("--auto_curriculum", action="store_true", help="Tự động nâng độ khó Player 1 khi điểm trung bình vượt ngưỡng")
     parser.add_argument("--start_stage", type=int, default=None, choices=[0, 1, 2, 3], help="Ép bắt đầu từ Curriculum Stage cụ thể (0..3)")
     parser.add_argument("--curriculum_thresholds", type=str, default="12.0,15.0,18.0", help="Ngưỡng điểm TB lên Stage 1,2,3 (mặc định: 12.0,15.0,18.0; gợi ý Nấc 1: 6.0,10.0,14.0)")
+    parser.add_argument("--curriculum_min_wr", type=float, default=0.60, help="Tỷ lệ thắng tối thiểu (0..1) để được lên Stage tiếp theo trong Auto-Curriculum (mặc định: 0.60)")
     # Self-Play & Opponent Pool (Nấc 2 & Nấc 3)
     parser.add_argument("--self_play", action="store_true", help="Bật chế độ Self-Play: cả Player 1 (từ pool) và Player 2 (learner) chạy qua TCP")
     parser.add_argument("--pool_dir", type=str, default="checkpoints/pool", help="Thư mục lưu & nạp checkpoint đối thủ cho Self-Play")
@@ -442,6 +589,57 @@ def find_godot_binary(explicit_path: Optional[str] = None) -> Optional[str]:
     return None
 
 
+def resolve_training_scenes(scenes_arg: Optional[str], project_dir: str) -> List[str]:
+    """
+    Phân giải danh sách file scene bản đồ cho Multi-Env Godot:
+    - None / '' / 'default': ['Scenes/level.tscn']
+    - 'all': ['Scenes/level.tscn'] + toàn bộ 'Scenes/Maps/*.tscn' sắp xếp theo tên
+    - Danh sách cách nhau bằng dấu phẩy: hỗ trợ đường dẫn đầy đủ hoặc tên ngắn (vd: 'map_cross').
+    """
+    raw = (scenes_arg or "").strip()
+    if not raw or raw.lower() == "default":
+        return ["Scenes/level.tscn"]
+
+    if raw.lower() == "all":
+        result = ["Scenes/level.tscn"]
+        maps_dir = os.path.join(project_dir, "Scenes", "Maps")
+        if os.path.isdir(maps_dir):
+            for fname in sorted(os.listdir(maps_dir)):
+                if fname.endswith(".tscn"):
+                    result.append(f"Scenes/Maps/{fname}")
+        return result
+
+    resolved: List[str] = []
+    for token in raw.split(","):
+        item = token.strip()
+        if not item:
+            continue
+        candidates = [item]
+        if not item.endswith(".tscn"):
+            candidates.extend([
+                f"{item}.tscn",
+                f"Scenes/{item}.tscn",
+                f"Scenes/Maps/{item}.tscn",
+            ])
+        else:
+            if "/" not in item:
+                candidates.extend([f"Scenes/{item}", f"Scenes/Maps/{item}"])
+        matched = None
+        for cand in candidates:
+            full = os.path.join(project_dir, cand)
+            if os.path.isfile(full):
+                matched = cand.replace("\\", "/")
+                break
+        if matched is None:
+            raise FileNotFoundError(
+                f"Không tìm thấy scene bản đồ '{item}' trong dự án '{project_dir}'."
+            )
+        if matched not in resolved:
+            resolved.append(matched)
+
+    return resolved or ["Scenes/level.tscn"]
+
+
 def launch_godot_workers(
     godot_bin: str,
     project_dir: str,
@@ -454,10 +652,13 @@ def launch_godot_workers(
     max_round_time: Optional[float] = None,
     dynamic_timeout: bool = False,
     general_spawn: bool = False,
+    scenes: Optional[List[str]] = None,
 ) -> List[subprocess.Popen]:
     procs: List[subprocess.Popen] = []
+    scene_list = list(scenes) if scenes else ["Scenes/level.tscn"]
     base_seed = int(time.time()) % 100000
     for idx in range(num_envs):
+        scene_path = scene_list[idx % len(scene_list)]
         cmd = [godot_bin]
         is_visible = idx < watch_envs
         if not is_visible:
@@ -471,7 +672,7 @@ def launch_godot_workers(
         cmd.extend([
             "--path",
             project_dir,
-            "Scenes/level.tscn",
+            scene_path,
             "--",
             f"--port={port}",
             f"--env-id={idx}",
@@ -703,8 +904,13 @@ def next_curriculum_stage(
     num_episodes: int,
     iters_in_stage: int,
     thresholds: Tuple[float, float, float] = (12.0, 15.0, 18.0),
+    win_rate: Optional[float] = None,
+    min_win_rate: float = 0.60,
+    min_episodes: int = 15,
 ) -> int:
-    if num_episodes < 15 or iters_in_stage < 10:
+    if num_episodes < min_episodes or iters_in_stage < 10:
+        return current_stage
+    if win_rate is not None and win_rate < min_win_rate:
         return current_stage
     t1, t2, t3 = thresholds
     if current_stage == 0 and mean_reward >= t1:
@@ -1019,12 +1225,18 @@ def main(argv: Optional[List[str]] = None):
     total_episodes = 0
     recent_episode_rewards: deque[float] = deque(maxlen=50)
     recent_outcomes: deque[str] = deque(maxlen=50)
+    project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    scene_list = resolve_training_scenes(args.scenes, project_dir)
     heatmap_tracker: Optional[TrainingHeatmapTracker] = None
     last_heatmap_path: Optional[str] = None
     if args.heatmap_dir and args.heatmap_interval >= 0:
-        heatmap_tracker = TrainingHeatmapTracker(out_dir=args.heatmap_dir)
+        heatmap_tracker = TrainingHeatmapTracker(
+            out_dir=args.heatmap_dir,
+            scenes=scene_list,
+            project_dir=project_dir,
+        )
         print(
-            f"[+] Auto-Heatmap: ON (dir={args.heatmap_dir}, interval="
+            f"[+] Auto-Heatmap: ON (dir={args.heatmap_dir}, maps={len(scene_list)}, interval="
             f"{args.heatmap_interval if args.heatmap_interval > 0 else 'end-only'})"
         )
 
@@ -1034,8 +1246,10 @@ def main(argv: Optional[List[str]] = None):
             if not godot_bin:
                 print("[!] Lỗi: Không tìm thấy file thực thi Godot. Hãy truyền '--godot_bin /duong/dan/godot'.")
                 return
-            project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-            print(f"\n[*] Đang tự động khởi chạy {target_num_envs} tiến trình Godot từ: {godot_bin}")
+            print(
+                f"\n[*] Đang tự động khởi chạy {target_num_envs} tiến trình Godot từ: {godot_bin}\n"
+                f"    Bản đồ ({len(scene_list)}): {', '.join(scene_list)}"
+            )
             godot_procs = launch_godot_workers(
                 godot_bin=godot_bin,
                 project_dir=project_dir,
@@ -1048,6 +1262,7 @@ def main(argv: Optional[List[str]] = None):
                 max_round_time=args.max_round_time,
                 dynamic_timeout=args.dynamic_timeout,
                 general_spawn=args.general_spawn,
+                scenes=scene_list,
             )
 
         print(f"[*] Đang lắng nghe tại {HOST}:{args.port} (chờ {expected_sockets} kết nối Godot)...")
@@ -1175,8 +1390,11 @@ def main(argv: Optional[List[str]] = None):
                         for idx, (slot, done, _sd) in enumerate(items):
                             if slot.conn not in env_slots:
                                 continue
-                            mx, my, sh = decode_action_row_for_godot(opp_actions[idx], opp_mode)
-                            resp = {"move_x": round(mx, 2), "move_y": round(my, 2), "shoot": sh}
+                            if done:
+                                resp = {"move_x": 0.0, "move_y": 0.0, "shoot": False}
+                            else:
+                                mx, my, sh = decode_action_row_for_godot(opp_actions[idx], opp_mode)
+                                resp = {"move_x": round(mx, 2), "move_y": round(my, 2), "shoot": sh}
                             try:
                                 slot.conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
                             except OSError:
@@ -1237,13 +1455,16 @@ def main(argv: Optional[List[str]] = None):
                             recent_outcomes.append(infer_round_outcome(packet, slot.episode_reward))
                             slot.episode_reward = 0.0
 
-                    move_x, move_y, shoot = decode_action_row_for_godot(cur_action_t, action_mode)
-                    action_response = {
-                        "move_x": round(move_x, 2),
-                        "move_y": round(move_y, 2),
-                        "shoot": shoot,
-                    }
-                    if args.auto_curriculum and not args.self_play:
+                    if done:
+                        action_response = {"move_x": 0.0, "move_y": 0.0, "shoot": False}
+                    else:
+                        move_x, move_y, shoot = decode_action_row_for_godot(cur_action_t, action_mode)
+                        action_response = {
+                            "move_x": round(move_x, 2),
+                            "move_y": round(move_y, 2),
+                            "shoot": shoot,
+                        }
+                    if (args.auto_curriculum or args.start_stage is not None) and not args.self_play:
                         action_response["curriculum_stage"] = curriculum_stage
                     try:
                         slot.conn.sendall((json.dumps(action_response) + "\n").encode("utf-8"))
@@ -1358,6 +1579,9 @@ def main(argv: Optional[List[str]] = None):
                     len(recent_episode_rewards),
                     iters_in_stage,
                     thresholds=curriculum_thresholds,
+                    win_rate=win_rate_50,
+                    min_win_rate=args.curriculum_min_wr,
+                    min_episodes=25,
                 )
                 if new_stage != curriculum_stage:
                     curriculum_stage = new_stage

@@ -110,13 +110,14 @@ def run_behavioral_probe(
             "passed": True,
         }
 
+    # 6 kịch bản chuẩn theo hệ Egocentric đơn vị (cos Δθ, sin Δθ, dist, has_los, ring_signal)
     scenarios = [
-        ("enemy_right_los", _make_synthetic_v2_vec(0.45, 0.0, 0.45, 1.0, 1.0, 1.0, 0.0)),
-        ("enemy_left_los", _make_synthetic_v2_vec(-0.45, 0.0, 0.45, 1.0, 1.0, -1.0, 0.0)),
-        ("enemy_down_los", _make_synthetic_v2_vec(0.0, 0.45, 0.45, 1.0, 1.0, 0.0, 1.0)),
-        ("enemy_up_los", _make_synthetic_v2_vec(0.0, -0.45, 0.45, 1.0, 1.0, 0.0, -1.0)),
-        ("enemy_behind_wall_nav", _make_synthetic_v2_vec(0.7, -0.7, 0.65, 0.0, 0.0, 1.0, 0.0)),
-        ("combat_under_fire", _make_synthetic_v2_vec(0.30, 0.0, 0.30, 1.0, 1.0, 1.0, 0.0, 0.25, 0.02, 0.95)),
+        ("enemy_ahead_los", _make_synthetic_v2_vec(1.0, 0.0, 0.25, 1.0, 0.0, 1.0, 0.0)),
+        ("enemy_right_los", _make_synthetic_v2_vec(0.0, 1.0, 0.25, 1.0, 0.0, 1.0, 0.0)),
+        ("enemy_left_los", _make_synthetic_v2_vec(0.0, -1.0, 0.25, 1.0, 0.0, 1.0, 0.0)),
+        ("enemy_behind_los", _make_synthetic_v2_vec(-1.0, 0.0, 0.25, 1.0, 0.0, 1.0, 0.0)),
+        ("enemy_behind_wall_nav", _make_synthetic_v2_vec(0.707, -0.707, 0.55, 0.0, 1.0, 1.0, 0.0)),
+        ("combat_under_fire", _make_synthetic_v2_vec(1.0, 0.0, 0.22, 1.0, 0.0, 1.0, 0.0, 0.22, 0.03, 0.95)),
     ]
 
     details = []
@@ -149,6 +150,9 @@ def run_behavioral_probe(
         details.append(row)
         if name.startswith("enemy_") and name.endswith("_los"):
             dir_vectors.append((round(mx, 2), round(my, 2)))
+            if name == "enemy_ahead_los":
+                los_shoot_probs.append(shoot_p)
+        elif name == "combat_under_fire":
             los_shoot_probs.append(shoot_p)
         elif name == "enemy_behind_wall_nav":
             no_los_shoot_prob = shoot_p

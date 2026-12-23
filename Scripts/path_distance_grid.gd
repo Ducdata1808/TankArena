@@ -9,6 +9,7 @@ var arena_size: Vector2 = Vector2(1280.0, 720.0)
 
 var _blocked: PackedByteArray = PackedByteArray()
 var _walkable_cells: Array[Vector2i] = []
+var _open_spawn_cells: Array[Vector2i] = []
 var _cached_target_idx: int = -1
 var _dist_field: PackedFloat32Array = PackedFloat32Array()
 var _is_built: bool = false
@@ -27,6 +28,7 @@ func build_from_world(
 	_blocked.resize(grid_w * grid_h)
 	_dist_field.resize(grid_w * grid_h)
 	_walkable_cells.clear()
+	_open_spawn_cells.clear()
 	_cached_target_idx = -1
 
 	var shape = CircleShape2D.new()
@@ -46,6 +48,20 @@ func build_from_world(
 			_blocked[gy * grid_w + gx] = blocked_flag
 			if blocked_flag == 0:
 				_walkable_cells.append(Vector2i(gx, gy))
+
+	# Lọc riêng danh sách ô thoáng (>= 5/8 ô xung quanh đi được) để không spawn xe lọt ngay trong góc chữ L hẹp
+	for cell in _walkable_cells:
+		var free_nbrs: int = 0
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dy == 0:
+					continue
+				var nx = cell.x + dx
+				var ny = cell.y + dy
+				if nx >= 0 and nx < grid_w and ny >= 0 and ny < grid_h and _blocked[ny * grid_w + nx] == 0:
+					free_nbrs += 1
+		if free_nbrs >= 5:
+			_open_spawn_cells.append(cell)
 
 	_is_built = true
 
@@ -77,8 +93,10 @@ func sample_spawn_pair(
 	var min_d = close_min if want_close else far_min
 	var max_d = close_max if want_close else max(far_max, arena_size.length() * 0.95)
 
+	var spawn_pool: Array[Vector2i] = _open_spawn_cells if _open_spawn_cells.size() >= 4 else _walkable_cells
+
 	for _attempt in range(8):
-		var c1 = _walkable_cells[randi() % _walkable_cells.size()]
+		var c1 = spawn_pool[randi() % spawn_pool.size()]
 		var c1_idx = c1.y * grid_w + c1.x
 		if c1_idx != _cached_target_idx:
 			_recompute_field(c1)
@@ -86,7 +104,7 @@ func sample_spawn_pair(
 
 		var candidates: Array[Vector2i] = []
 		var reachable_fallback: Array[Vector2i] = []
-		for cell in _walkable_cells:
+		for cell in spawn_pool:
 			if cell == c1:
 				continue
 			var d = _dist_field[cell.y * grid_w + cell.x]

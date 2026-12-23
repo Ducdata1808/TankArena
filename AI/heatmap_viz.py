@@ -15,11 +15,13 @@ import argparse
 import json
 import math
 import os
+import re
+import shutil
 import socket
 import subprocess
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import torch
@@ -35,6 +37,131 @@ DEFAULT_WALLS = [
     (390.0, 0.0, 410.0, 500.0),
     (850.0, 220.0, 870.0, 720.0),
 ]
+DEFAULT_WALLS_OBB = [
+    {"cx": 400.0, "cy": 250.0, "w": 20.0, "h": 500.0, "rot": 0.0},
+    {"cx": 860.0, "cy": 470.0, "w": 20.0, "h": 500.0, "rot": 0.0},
+]
+
+
+def find_godot_bin(explicit: str = "") -> str:
+    if explicit and explicit != "godot" and os.path.isfile(explicit):
+        return explicit
+    found = shutil.which(explicit or "godot")
+    if found:
+        return found
+    for cand in (
+        "/Applications/Godot.app/Contents/MacOS/Godot",
+        "/Applications/Godot_mono.app/Contents/MacOS/Godot",
+        os.path.expanduser("~/Applications/Godot.app/Contents/MacOS/Godot"),
+    ):
+        if os.path.isfile(cand):
+            return cand
+    return explicit or "godot"
+
+
+def parse_walls_from_tscn(scene_path: str) -> List[Dict[str, float]]:
+    """Đọc chính xác toàn bộ tường trong node Walls từ file .tscn (hỗ trợ cả tường xoay góc)."""
+    if not scene_path or not os.path.isfile(scene_path):
+        return list(DEFAULT_WALLS_OBB)
+
+    with open(scene_path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    # 1. Đọc kích thước mọi RectangleShape2D sub_resource
+    shape_sizes: Dict[str, Tuple[float, float]] = {}
+    blocks = re.split(r"\n(?=\[)", text.strip())
+    wall_nodes: Dict[str, Dict[str, Any]] = {}
+    wall_shapes: Dict[str, str] = {}
+
+    for blk in blocks:
+        header_end = blk.find("\n")
+        header = blk if header_end == -1 else blk[:header_end]
+        body = "" if header_end == -1 else blk[header_end + 1 :]
+
+        m_sub = re.match(r'\[sub_resource\s+type="RectangleShape2D"\s+id="([^"]+)"\]', header)
+        if m_sub:
+            m_sz = re.search(r"size\s*=\s*Vector2\(\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*\)", body)
+            if m_sz:
+                shape_sizes[m_sub.group(1)] = (float(m_sz.group(1)), float(m_sz.group(2)))
+            continue
+
+        m_node = re.match(r'\[node\s+name="([^"]+)"([^\]]*)\]', header)
+        if not m_node:
+            continue
+        node_name = m_node.group(1)
+        attrs = m_node.group(2)
+
+        m_parent = re.search(r'parent="([^"]+)"', attrs)
+        parent = m_parent.group(1) if m_parent else ""
+
+        if parent == "Walls":
+            pos = (0.0, 0.0)
+            rot = 0.0
+            scale = (1.0, 1.0)
+            m_pos = re.search(r"position\s*=\s*Vector2\(\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*\)", body)
+            if m_pos:
+                pos = (float(m_pos.group(1)), float(m_pos.group(2)))
+            m_rot = re.search(r"rotation\s*=\s*([-\d.eE]+)", body)
+            if m_rot:
+                rot = float(m_rot.group(1))
+            m_scl = re.search(r"scale\s*=\s*Vector2\(\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*\)", body)
+            if m_scl:
+                scale = (float(m_scl.group(1)), float(m_scl.group(2)))
+            is_instance = "instance=ExtResource(" in attrs
+            wall_nodes[node_name] = {
+                "cx": pos[0],
+                "cy": pos[1],
+                "rot": rot,
+                "sx": scale[0],
+                "sy": scale[1],
+                "is_instance": is_instance,
+            }
+        elif parent.startswith("Walls/") and node_name == "CollisionShape2D":
+            wname = parent.split("/", 1)[1]
+            m_sh = re.search(r'shape\s*=\s*SubResource\("([^"]+)"\)', body)
+            if m_sh:
+                wall_shapes[wname] = m_sh.group(1)
+
+    walls: List[Dict[str, float]] = []
+    for wname, info in wall_nodes.items():
+        if wname in wall_shapes and wall_shapes[wname] in shape_sizes:
+            bw, bh = shape_sizes[wall_shapes[wname]]
+        elif info["is_instance"]:
+            bw, bh = (20.0, 500.0)
+        else:
+            continue
+        walls.append({
+            "cx": round(info["cx"], 2),
+            "cy": round(info["cy"], 2),
+            "w": round(bw * abs(info["sx"]), 2),
+            "h": round(bh * abs(info["sy"]), 2),
+            "rot": round(info["rot"], 5),
+        })
+    return walls if walls else list(DEFAULT_WALLS_OBB)
+
+
+def raycast_segment_obb(
+    ox: float, oy: float, dx: float, dy: float, obb: Dict[str, float]
+) -> Optional[Tuple[float, float, float]]:
+    """Cắt tia với hộp chữ nhật xoay (OBB) để mô phỏng chính xác cả tường nghiêng 30°/45°."""
+    cx, cy = float(obb["cx"]), float(obb["cy"])
+    hw, hh = float(obb["w"]) * 0.5, float(obb["h"]) * 0.5
+    rot = float(obb.get("rot", 0.0))
+    c, s = math.cos(-rot), math.sin(-rot)
+    rx, ry = ox - cx, oy - cy
+    lox = rx * c - ry * s
+    loy = rx * s + ry * c
+    ldx = dx * c - dy * s
+    ldy = dx * s + dy * c
+
+    hit = raycast_segment_aabb(lox, loy, ldx, ldy, (-hw, -hh, hw, hh))
+    if not hit:
+        return None
+    t, lnx, lny = hit
+    cr, sr = math.cos(rot), math.sin(rot)
+    wnx = lnx * cr - lny * sr
+    wny = lnx * sr + lny * cr
+    return (t, wnx, wny)
 
 
 def load_difficulty_preset(difficulty: str, manifest_path: str = "../Models/ai_difficulties.json") -> Optional[dict]:
@@ -93,16 +220,19 @@ def raycast_segment_aabb(
 
 
 def trace_bullet_path(
-    x: float, y: float, angle: float, max_bounces: int = 2, walls: List[Tuple[float, float, float, float]] = DEFAULT_WALLS
+    x: float,
+    y: float,
+    angle: float,
+    max_bounces: int = 2,
+    walls: Optional[List[Any]] = None,
 ) -> List[Tuple[float, float]]:
-    """Mô phỏng quỹ đạo đạn nảy tường (tối đa max_bounces lần) để vẽ đường đạn trên heatmap."""
-    # Xuất phát từ đầu nòng (~28px phía trước tâm xe)
+    """Mô phỏng quỹ đạo đạn nảy tường (tối đa max_bounces lần, hỗ trợ cả tường xoay OBB)."""
     dx, dy = math.cos(angle), math.sin(angle)
     cx, cy = x + dx * 26.0, y + dy * 26.0
     pts: List[Tuple[float, float]] = [(round(cx, 1), round(cy, 1))]
 
-    # Gộp tường giữa sân + 4 biên
-    all_boxes = list(walls) + [
+    wall_list = DEFAULT_WALLS_OBB if walls is None else walls
+    border_boxes = [
         (-20.0, -20.0, 0.0, ARENA_H + 20.0),
         (ARENA_W, -20.0, ARENA_W + 20.0, ARENA_H + 20.0),
         (-20.0, -20.0, ARENA_W + 20.0, 0.0),
@@ -112,7 +242,12 @@ def trace_bullet_path(
     for _ in range(max_bounces + 1):
         best_t = 1e9
         best_n = (0.0, 0.0)
-        for box in all_boxes:
+        for w in wall_list:
+            hit = raycast_segment_obb(cx, cy, dx, dy, w) if isinstance(w, dict) else raycast_segment_aabb(cx, cy, dx, dy, w)
+            if hit and hit[0] < best_t:
+                best_t = hit[0]
+                best_n = (hit[1], hit[2])
+        for box in border_boxes:
             hit = raycast_segment_aabb(cx, cy, dx, dy, box)
             if hit and hit[0] < best_t:
                 best_t = hit[0]
@@ -126,7 +261,6 @@ def trace_bullet_path(
         dot = dx * nx + dy * ny
         dx = dx - 2.0 * dot * nx
         dy = dy - 2.0 * dot * ny
-        # Đẩy nhẹ khỏi mặt tường tránh tự cắt lại
         cx += dx * 0.5
         cy += dy * 0.5
 
@@ -163,7 +297,7 @@ def collect_from_recording(path: str, max_samples: int = 120000) -> Dict[str, An
     }
 
 
-def collect_live_matches(args) -> Dict[str, Any]:
+def collect_live_matches(args, scene_rel: str = "Scenes/level.tscn", loaded_bundle=None) -> Dict[str, Any]:
     preset = load_difficulty_preset(args.difficulty)
     if args.weights:
         weights_path = args.weights
@@ -181,13 +315,28 @@ def collect_live_matches(args) -> Dict[str, Any]:
         temperature = 1.0
         mask_los = False
 
-    model, obs_version, action_mode, frame_stack = load_trained_rl_model(weights_path)
+    if loaded_bundle is not None:
+        model, obs_version, action_mode, frame_stack = loaded_bundle
+    else:
+        model, obs_version, action_mode, frame_stack = load_trained_rl_model(weights_path)
     base_dim = FEATURE_DIM_V2
+
+    project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    scene_abs = os.path.join(project_dir, scene_rel)
+    map_walls = parse_walls_from_tscn(scene_abs)
+    map_name = os.path.splitext(os.path.basename(scene_rel))[0]
+    weight_tag = os.path.basename(weights_path) if args.weights else args.difficulty
 
     lock = threading.Lock()
     data_store = {
-        "source": f"Live {args.matches} matches ({args.difficulty})",
+        "source": f"{map_name} | {args.matches} matches | {weight_tag}",
+        "map_name": map_name,
+        "scene": scene_rel,
+        "walls": map_walls,
         "matches": 0,
+        "p1_wins": 0,
+        "p2_wins": 0,
+        "timeouts": 0,
         "p1_positions": [],
         "p2_positions": [],
         "p1_bullet_paths": [],
@@ -203,17 +352,21 @@ def collect_live_matches(args) -> Dict[str, Any]:
 
     godot_proc = None
     if args.launch_godot:
+        godot_bin = find_godot_bin(args.godot_bin)
         cmd = [
-            args.godot_bin,
+            godot_bin,
             "--path",
-            "..",
+            project_dir,
             "--headless",
+            scene_rel,
             "--",
             "--self-play",
+            "--general-spawn",
+            "--dynamic-timeout",
             f"--port={args.port}",
             f"--time-scale={args.time_scale}",
         ]
-        print(f"[*] Khởi chạy Godot: {' '.join(cmd)}")
+        print(f"[*] [{map_name}] Khởi chạy Godot: {scene_rel} (port={args.port}, {args.time_scale}x)")
         godot_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def handle_client(conn: socket.socket):
@@ -248,10 +401,19 @@ def collect_live_matches(args) -> Dict[str, Any]:
                         state_flags["outcomes"][pid] = outcome
                         expected = 2 if len(state_flags["players"]) >= 2 else 1
                         if len(state_flags["outcomes"]) >= expected:
+                            o1 = state_flags["outcomes"].get(1, "")
+                            o2 = state_flags["outcomes"].get(2, "")
+                            if o1 == "win":
+                                data_store["p1_wins"] += 1
+                            elif o2 == "win":
+                                data_store["p2_wins"] += 1
+                            else:
+                                data_store["timeouts"] += 1
                             state_flags["outcomes"].clear()
                             data_store["matches"] += 1
                             m = data_store["matches"]
-                            print(f"[Trận {m:03d}/{args.matches}] P1 pts={len(data_store['p1_positions'])} | P2 pts={len(data_store['p2_positions'])}")
+                            if m == args.matches or m % max(1, args.matches // 3) == 0:
+                                print(f"  [{map_name}] Trận {m:03d}/{args.matches} | P1={data_store['p1_wins']} P2={data_store['p2_wins']} TO={data_store['timeouts']}")
                             if m >= args.matches:
                                 state_flags["stop"] = True
                     if stacker is not None:
@@ -289,11 +451,11 @@ def collect_live_matches(args) -> Dict[str, Any]:
                     if pid == 1:
                         data_store["p1_positions"].append([round(px, 1), round(py, 1)])
                         if last_ammo is not None and ammo < last_ammo:
-                            data_store["p1_bullet_paths"].append(trace_bullet_path(px, py, rot, max_bounces=2))
+                            data_store["p1_bullet_paths"].append(trace_bullet_path(px, py, rot, max_bounces=2, walls=map_walls))
                     else:
                         data_store["p2_positions"].append([round(px, 1), round(py, 1)])
                         if last_ammo is not None and ammo < last_ammo:
-                            data_store["p2_bullet_paths"].append(trace_bullet_path(px, py, rot, max_bounces=2))
+                            data_store["p2_bullet_paths"].append(trace_bullet_path(px, py, rot, max_bounces=2, walls=map_walls))
                 last_ammo = ammo
 
                 conn.sendall((json.dumps({"move_x": round(mx, 2), "move_y": round(my, 2), "shoot": shoot}) + "\n").encode("utf-8"))
@@ -373,10 +535,11 @@ def generate_html_report(data: Dict[str, Any], out_path: str, quiet: bool = Fals
 </div>
 <script>
 const DATA = {payload};
-const WALLS = [
-  {{x: 390, y: 0, w: 20, h: 500}},
-  {{x: 850, y: 220, w: 20, h: 500}}
+const DEFAULT_WALLS = [
+  {{cx: 400, cy: 250, w: 20, h: 500, rot: 0}},
+  {{cx: 860, cy: 470, w: 20, h: 500, rot: 0}}
 ];
+const WALLS = (DATA.walls && DATA.walls.length) ? DATA.walls : DEFAULT_WALLS;
 document.getElementById('srcName').textContent = DATA.source;
 
 const canvas = document.getElementById('arena');
@@ -478,9 +641,19 @@ function render() {{
     drawPaths(paths2, `rgba(249, 115, 22, ${{bAlpha}})`);
   }}
 
-  // Vẽ tường & spawn
+  // Vẽ tường (hỗ trợ cả tường xoay góc OBB) & viền bản đồ
   ctx.fillStyle = '#e2e8f0';
-  for (const w of WALLS) ctx.fillRect(w.x, w.y, w.w, w.h);
+  for (const w of WALLS) {{
+    ctx.save();
+    if (w.cx !== undefined) {{
+      ctx.translate(w.cx, w.cy);
+      ctx.rotate(w.rot || 0);
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    }} else {{
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+    }}
+    ctx.restore();
+  }}
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 4;
   ctx.strokeRect(0, 0, 1280, 720);
@@ -512,19 +685,222 @@ render();
         print(f"[+] Đã xuất báo cáo Heatmap tương tác tại: {os.path.abspath(out_path)}")
 
 
+def generate_multi_map_dashboard(reports: List[Dict[str, Any]], out_path: str, quiet: bool = False) -> None:
+    """Xuất 1 trang HTML5 Canvas tổng hợp có thanh Tab chuyển qua lại giữa tất cả các bản đồ."""
+    payload = json.dumps(reports, ensure_ascii=False)
+    html = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>Tank Arena — Heatmap Tổng Hợp 7 Bản Đồ</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }}
+  .wrap {{ max-width: 1320px; margin: 0 auto; }}
+  h1 {{ font-size: 20px; margin: 0 0 8px; color: #38bdf8; }}
+  .meta {{ font-size: 13px; color: #94a3b8; margin-bottom: 12px; }}
+  .tabs {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }}
+  .tab {{ background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; }}
+  .tab.active {{ background: #0284c7; color: #fff; border-color: #38bdf8; }}
+  .controls {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; background: #1e293b; padding: 10px 14px; border-radius: 10px; }}
+  label {{ font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }}
+  select, input[type=range] {{ background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; }}
+  canvas {{ width: 100%; max-width: 1280px; height: auto; border-radius: 10px; border: 1px solid #334155; background: #141c2f; display: block; }}
+  .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 14px; }}
+  .card {{ background: #1e293b; padding: 10px 14px; border-radius: 8px; font-size: 13px; }}
+  .card b {{ color: #38bdf8; display: block; font-size: 16px; margin-top: 4px; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Tank Arena — Heatmap Tổng Hợp 7 Bản Đồ</h1>
+  <div class="meta">Đang xem: <b id="srcName"></b></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="controls">
+    <label>Đối tượng:
+      <select id="playerFilter">
+        <option value="both">Cả 2 xe (P1 + P2)</option>
+        <option value="p1">Chỉ Player 1</option>
+        <option value="p2">Chỉ Player 2</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="showMoveHeat" checked /> Heatmap di chuyển</label>
+    <label><input type="checkbox" id="showBulletPaths" checked /> Tia đường đạn (nảy tường)</label>
+    <label><input type="checkbox" id="showBulletHeat" /> Heatmap mật độ đạn</label>
+    <label>Cỡ ô lưới: <input type="range" id="cellSize" min="10" max="40" step="5" value="20" /><span id="cellVal">20px</span></label>
+    <label>Độ mờ tia đạn: <input type="range" id="bulletAlpha" min="0.03" max="0.4" step="0.01" value="0.14" /><span id="alphaVal">0.14</span></label>
+  </div>
+  <canvas id="arena" width="1280" height="720"></canvas>
+  <div class="stats" id="stats"></div>
+</div>
+<script>
+const REPORTS = {payload};
+let activeIdx = 0;
+const canvas = document.getElementById('arena');
+const ctx = canvas.getContext('2d');
+
+function buildTabs() {{
+  const el = document.getElementById('tabs');
+  el.innerHTML = '';
+  REPORTS.forEach((rep, i) => {{
+    const btn = document.createElement('button');
+    btn.className = 'tab' + (i === activeIdx ? ' active' : '');
+    btn.textContent = (i + 1) + '. ' + (rep.map_name || rep.source);
+    btn.onclick = () => {{ activeIdx = i; buildTabs(); render(); }};
+    el.appendChild(btn);
+  }});
+}}
+
+function heatColor(t) {{
+  t = Math.max(0, Math.min(1, t));
+  const r = Math.round(255 * Math.min(1, Math.max(0, 1.8 * t - 0.2)));
+  const g = Math.round(255 * Math.min(1, Math.max(0, t < 0.5 ? t * 2 : 2 - t * 2)));
+  const b = Math.round(255 * Math.max(0, 1 - t * 2.2));
+  const a = 0.15 + 0.72 * Math.pow(t, 0.65);
+  return `rgba(${{r}},${{g}},${{b}},${{a.toFixed(3)}})`;
+}}
+
+function drawGridHeat(points, cell, colorMode) {{
+  if (!points.length) return;
+  const cols = Math.ceil(1280 / cell);
+  const rows = Math.ceil(720 / cell);
+  const grid = new Float32Array(cols * rows);
+  let maxVal = 1;
+  for (const [x, y] of points) {{
+    const c = Math.max(0, Math.min(cols - 1, Math.floor(x / cell)));
+    const r = Math.max(0, Math.min(rows - 1, Math.floor(y / cell)));
+    const idx = r * cols + c;
+    grid[idx] += 1;
+    if (grid[idx] > maxVal) maxVal = grid[idx];
+  }}
+  const logMax = Math.log1p(maxVal);
+  for (let r = 0; r < rows; r++) {{
+    for (let c = 0; c < cols; c++) {{
+      const v = grid[r * cols + c];
+      if (v <= 0) continue;
+      const t = Math.log1p(v) / logMax;
+      ctx.fillStyle = (colorMode === 'bullet')
+        ? `rgba(251, 146, 60, ${{(0.12 + 0.75 * t).toFixed(3)}})`
+        : heatColor(t);
+      ctx.fillRect(c * cell, r * cell, cell, cell);
+    }}
+  }}
+}}
+
+function samplePathPoints(paths, stepPx = 12) {{
+  const pts = [];
+  for (const path of paths) {{
+    for (let i = 0; i < path.length - 1; i++) {{
+      const [x1, y1] = path[i];
+      const [x2, y2] = path[i + 1];
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const steps = Math.max(1, Math.floor(dist / stepPx));
+      for (let s = 0; s <= steps; s++) {{
+        const u = s / steps;
+        pts.push([x1 + (x2 - x1) * u, y1 + (y2 - y1) * u]);
+      }}
+    }}
+  }}
+  return pts;
+}}
+
+function render() {{
+  const DATA = REPORTS[activeIdx];
+  const WALLS = DATA.walls || [];
+  document.getElementById('srcName').textContent = DATA.source;
+  const filter = document.getElementById('playerFilter').value;
+  const showMove = document.getElementById('showMoveHeat').checked;
+  const showBullets = document.getElementById('showBulletPaths').checked;
+  const showBulletHeat = document.getElementById('showBulletHeat').checked;
+  const cell = parseInt(document.getElementById('cellSize').value, 10);
+  const bAlpha = parseFloat(document.getElementById('bulletAlpha').value);
+  document.getElementById('cellVal').textContent = cell + 'px';
+  document.getElementById('alphaVal').textContent = bAlpha.toFixed(2);
+
+  ctx.clearRect(0, 0, 1280, 720);
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, 1280, 720);
+
+  let pos = [];
+  if (filter === 'both' || filter === 'p1') pos = pos.concat(DATA.p1_positions);
+  if (filter === 'both' || filter === 'p2') pos = pos.concat(DATA.p2_positions);
+  let paths1 = (filter === 'both' || filter === 'p1') ? DATA.p1_bullet_paths : [];
+  let paths2 = (filter === 'both' || filter === 'p2') ? DATA.p2_bullet_paths : [];
+
+  if (showMove) drawGridHeat(pos, cell, 'move');
+  if (showBulletHeat) drawGridHeat(samplePathPoints(paths1.concat(paths2)), cell, 'bullet');
+
+  if (showBullets) {{
+    ctx.lineWidth = 1.6;
+    const drawPaths = (paths, stroke) => {{
+      ctx.strokeStyle = stroke;
+      for (const path of paths) {{
+        if (path.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(path[0][0], path[0][1]);
+        for (let i = 1; i < path.length; i++) ctx.lineTo(path[i][0], path[i][1]);
+        ctx.stroke();
+      }}
+    }};
+    drawPaths(paths1, `rgba(56, 189, 248, ${{bAlpha}})`);
+    drawPaths(paths2, `rgba(249, 115, 22, ${{bAlpha}})`);
+  }}
+
+  ctx.fillStyle = '#e2e8f0';
+  for (const w of WALLS) {{
+    ctx.save();
+    ctx.translate(w.cx, w.cy);
+    ctx.rotate(w.rot || 0);
+    ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    ctx.restore();
+  }}
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 0, 1280, 720);
+
+  document.getElementById('stats').innerHTML = `
+    <div class="card">Số trận / P1 / P2 / TO<b>${{DATA.matches}} (${{DATA.p1_wins||0}} / ${{DATA.p2_wins||0}} / ${{DATA.timeouts||0}})</b></div>
+    <div class="card">Mẫu vị trí P1 / P2<b>${{DATA.p1_positions.length.toLocaleString()}} / ${{DATA.p2_positions.length.toLocaleString()}}</b></div>
+    <div class="card">Phát bắn P1 (xanh)<b>${{DATA.p1_bullet_paths.length.toLocaleString()}}</b></div>
+    <div class="card">Phát bắn P2 (cam)<b>${{DATA.p2_bullet_paths.length.toLocaleString()}}</b></div>
+  `;
+}}
+
+['playerFilter','showMoveHeat','showBulletPaths','showBulletHeat','cellSize','bulletAlpha'].forEach(id => {{
+  document.getElementById(id).addEventListener('input', render);
+}});
+buildTabs();
+render();
+</script>
+</body>
+</html>
+"""
+    out_dir = os.path.dirname(os.path.abspath(out_path))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    tmp_path = f"{out_path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(html)
+    os.replace(tmp_path, out_path)
+    if not quiet:
+        print(f"[+] Đã xuất Dashboard tổng hợp {len(reports)} bản đồ tại: {os.path.abspath(out_path)}")
+
+
 def parse_args():
     p = argparse.ArgumentParser(description="Tạo Heatmap di chuyển & đường đạn cho Tank Arena")
     p.add_argument("--from_recording", type=str, default="", help="Đọc trực tiếp từ file Recordings/*.json")
-    p.add_argument("--matches", type=int, default=30, help="Số trận giả lập nếu chạy live")
+    p.add_argument("--matches", type=int, default=30, help="Số trận giả lập mỗi bản đồ")
     p.add_argument("--difficulty", type=str, default="hard", help="Độ khó trong Models/ai_difficulties.json")
     p.add_argument("--weights", type=str, default="", help="Đường dẫn file .pt tùy chọn")
+    p.add_argument("--scene", type=str, default="Scenes/level.tscn", help="Đường dẫn file .tscn bản đồ cần vẽ")
+    p.add_argument("--all_maps", action="store_true", help="Chạy và xuất Heatmap cho toàn bộ 7 bản đồ + 1 Dashboard tổng hợp")
+    p.add_argument("--out_dir", type=str, default="heatmaps_7maps", help="Thư mục lưu khi dùng --all_maps")
     p.add_argument("--temperature", type=float, default=1.0)
     p.add_argument("--stochastic", action="store_true")
     p.add_argument("--port", type=int, default=11000)
     p.add_argument("--launch_godot", action="store_true")
     p.add_argument("--godot_bin", type=str, default="godot")
     p.add_argument("--time_scale", type=float, default=16.0)
-    p.add_argument("--out", type=str, default="heatmap_report.html", help="File HTML xuất ra")
+    p.add_argument("--out", type=str, default="heatmap_report.html", help="File HTML xuất ra (khi chạy 1 map)")
     return p.parse_args()
 
 
@@ -532,6 +908,28 @@ if __name__ == "__main__":
     args = parse_args()
     if args.from_recording:
         data = collect_from_recording(args.from_recording)
+        generate_html_report(data, args.out)
+    elif args.all_maps:
+        project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        scenes = ["Scenes/level.tscn"]
+        maps_dir = os.path.join(project_dir, "Scenes", "Maps")
+        if os.path.isdir(maps_dir):
+            for fname in sorted(os.listdir(maps_dir)):
+                if fname.endswith(".tscn"):
+                    scenes.append(f"Scenes/Maps/{fname}")
+
+        weights_path = args.weights or (load_difficulty_preset(args.difficulty) or {}).get("weights", "../Models/ai_hard.pt")
+        loaded_bundle = load_trained_rl_model(weights_path)
+
+        os.makedirs(args.out_dir, exist_ok=True)
+        all_reports: List[Dict[str, Any]] = []
+        for idx, sc in enumerate(scenes):
+            map_name = os.path.splitext(os.path.basename(sc))[0]
+            print(f"\n=== [{idx + 1}/{len(scenes)}] Thu thập Heatmap: {map_name} ===")
+            rep = collect_live_matches(args, scene_rel=sc, loaded_bundle=loaded_bundle)
+            all_reports.append(rep)
+            generate_html_report(rep, os.path.join(args.out_dir, f"heatmap_{map_name}.html"))
+        generate_multi_map_dashboard(all_reports, os.path.join(args.out_dir, "heatmap_all_7_maps.html"))
     else:
-        data = collect_live_matches(args)
-    generate_html_report(data, args.out)
+        data = collect_live_matches(args, scene_rel=args.scene)
+        generate_html_report(data, args.out)

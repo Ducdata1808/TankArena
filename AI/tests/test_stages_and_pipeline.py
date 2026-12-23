@@ -34,6 +34,7 @@ from train_rl import (
     infer_round_outcome,
     next_curriculum_stage,
     parse_curriculum_thresholds,
+    resolve_training_scenes,
 )
 from eval_rl import run_behavioral_probe
 from play_vs_rl import load_trained_rl_model, resolve_difficulty_settings
@@ -112,6 +113,9 @@ class Stage1To3Tests(unittest.TestCase):
         self.assertEqual(next_curriculum_stage(0, 6.5, 20, 10, thresholds=th), 1)
         self.assertEqual(next_curriculum_stage(1, 10.5, 20, 10, thresholds=th), 2)
         self.assertEqual(next_curriculum_stage(2, 14.5, 20, 10, thresholds=th), 3)
+        # Kiểm tra khóa Win-Rate: đủ điểm nhưng WR thấp -> không được nhảy Stage sớm
+        self.assertEqual(next_curriculum_stage(1, 12.0, 30, 12, thresholds=th, win_rate=0.45, min_win_rate=0.60), 1)
+        self.assertEqual(next_curriculum_stage(1, 12.0, 30, 12, thresholds=th, win_rate=0.65, min_win_rate=0.60), 2)
 
         self.assertEqual(infer_round_outcome({"round_result": "win"}, -2.0), "win")
         self.assertEqual(infer_round_outcome({"round_result": "loss"}, 12.0), "loss")
@@ -230,6 +234,40 @@ class Stage1To3Tests(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(tmpdir, "heatmap_latest.html")))
             self.assertFalse(tracker.has_data())
 
+    def test_training_heatmap_tracker_multi_map_exports_dashboard_and_history(self):
+        project_dir = os.path.abspath(os.path.join(AI_DIR, ".."))
+        scenes = ["Scenes/level.tscn", "Scenes/Maps/map_maze_labyrinth.tscn"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tracker = TrainingHeatmapTracker(
+                out_dir=tmpdir,
+                max_positions=200,
+                max_bullets=100,
+                scenes=scenes,
+                project_dir=project_dir,
+            )
+            s_env0 = EnvSlot(env_id=0, conn=None, addr=("127.0.0.1", 1), player_id=2, godot_env_id=0)
+            s_env1 = EnvSlot(env_id=1, conn=None, addr=("127.0.0.1", 2), player_id=2, godot_env_id=1)
+
+            tracker.record_step(s_env0, {"position": [500.0, 300.0], "rotation": 0.0, "ammo": 5}, done=False)
+            tracker.record_step(s_env0, {"position": [520.0, 300.0], "rotation": 0.0, "ammo": 4}, done=False)
+            tracker.record_step(s_env0, {}, done=True)
+            tracker.record_step(s_env1, {"position": [640.0, 360.0], "rotation": 1.5, "ammo": 5}, done=False)
+            tracker.record_step(s_env1, {"position": [640.0, 380.0], "rotation": 1.5, "ammo": 4}, done=False)
+            tracker.record_step(s_env1, {}, done=True)
+
+            out_path = tracker.export(iteration=50, source_label="MultiMap Test", reset_after=True, write_snapshot=True)
+            self.assertTrue(os.path.isfile(out_path))
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "heatmap_latest.html")))
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "maps", "heatmap_level.html")))
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "maps", "heatmap_map_maze_labyrinth.html")))
+            hist_path = os.path.join(tmpdir, "summary_history.json")
+            self.assertTrue(os.path.isfile(hist_path))
+            with open(hist_path, "r", encoding="utf-8") as f:
+                hist = json.load(f)
+            self.assertEqual(len(hist), 1)
+            self.assertEqual(len(hist[0]["maps"]), 2)
+            self.assertEqual(hist[0]["total_matches"], 2)
+
 
 class Stage4AndPipelineTests(unittest.TestCase):
     def test_behavioral_probe_and_temperature(self):
@@ -308,6 +346,29 @@ class Stage4AndPipelineTests(unittest.TestCase):
             loaded_model, obs_ver, act_mode, f_stack = load_trained_rl_model(hard_abs)
             self.assertEqual((obs_ver, act_mode, f_stack), ("v3", "discrete_sep", 3))
             self.assertIsInstance(loaded_model, SeparateDiscreteActorCriticTank)
+
+    def test_resolve_training_scenes_multi_map(self):
+        project_dir = os.path.abspath(os.path.join(AI_DIR, ".."))
+        self.assertEqual(resolve_training_scenes(None, project_dir), ["Scenes/level.tscn"])
+        all_scenes = resolve_training_scenes("all", project_dir)
+        self.assertEqual(all_scenes[0], "Scenes/level.tscn")
+        self.assertGreaterEqual(len(all_scenes), 7)
+        self.assertIn("Scenes/Maps/map_cross.tscn", all_scenes)
+        self.assertIn("Scenes/Maps/map_pillars.tscn", all_scenes)
+        self.assertIn("Scenes/Maps/map_corridors.tscn", all_scenes)
+        self.assertIn("Scenes/Maps/map_open_cover.tscn", all_scenes)
+        self.assertIn("Scenes/Maps/map_maze_labyrinth.tscn", all_scenes)
+        self.assertIn("Scenes/Maps/map_maze_zigzag.tscn", all_scenes)
+
+        subset = resolve_training_scenes("level,map_cross,map_pillars", project_dir)
+        self.assertEqual(
+            subset,
+            [
+                "Scenes/level.tscn",
+                "Scenes/Maps/map_cross.tscn",
+                "Scenes/Maps/map_pillars.tscn",
+            ],
+        )
 
 
 if __name__ == "__main__":

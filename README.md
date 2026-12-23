@@ -21,14 +21,14 @@ TankArena/
 │   ├── state_recorder.gd            # Ghi nhận & phát lại quỹ đạo (.json)
 │   └── ui.gd                        # Giao diện HUD (máu, đạn, đồng hồ)
 ├── Models/                          # Model đã đóng gói (ai_easy.pt, ai_medium.pt, ai_hard.pt, ai_difficulties.json)
-├── Docs/                            # Tài liệu lộ trình, sổ tay nấc train & báo cáo thay đổi
+├── Docs/                            # Tài liệu quy ước GLOBAL_* (toàn cục) vs MODEL_CHANGES_* (model/reward)
+│   ├── README.md                          # Mục lục phân loại tài liệu Docs/
+│   ├── GLOBAL_CHANGES.md                  # Tổng hợp thay đổi toàn cục mới nhất (7 map, Egocentric, V11-V13, sửa lỗi)
+│   ├── GLOBAL_HANDOFF_V1.md               # Thay đổi toàn cục đợt bàn giao trước (tank_controls, bất tử 1s, killfield)
+│   ├── MODEL_CHANGES_V1.md → V5.md        # Lịch sử nâng cấp Model, PPO & Reward qua từng đợt (Đợt 1 → Đợt 5)
 │   ├── HUONG_PHAT_TRIEN.md                # Hướng phát triển dự án (MARL, Giải đấu LLM Local & phân công 2 máy)
 │   ├── AI_TRAINING_STAGES_AND_REWARDS.md  # Sổ tay chuẩn về Reward Profiles & lộ trình Nấc 0 → Nấc 4
-│   ├── AI_OPTIMIZATION_ROADMAP.md         # Kiến trúc tối ưu thuật toán PPO & không gian quan sát
-│   ├── CHANGE_REPORT.md                   # Báo cáo thay đổi Đợt 1
-│   ├── CHANGE_REPORT_V2.md                # Báo cáo thay đổi Đợt 2 (Discrete Sep + Multi-Env)
-│   ├── CHANGE_REPORT_V3.md                # Báo cáo thay đổi Đợt 3 (Nấc 1–4 & Pipeline tự động)
-│   └── CHANGE_REPORT_V4.md                # Báo cáo thay đổi Đợt 4 (SHAPED_V9, 2-bounce safe shot, bất tử 1s, Heatmap)
+│   └── AI_OPTIMIZATION_ROADMAP.md         # Kiến trúc tối ưu thuật toán PPO & không gian quan sát
 │
 ├── AI/                              # Hệ thống huấn luyện & suy luận Python (PyTorch)
 │   ├── train_rl.py                  # Huấn luyện Multi-Env PPO (Auto-Curriculum, Self-Play Pool, v3 Frame Stacking)
@@ -220,11 +220,13 @@ python3 sim_100_matches.py --difficulty hard --matches 100
 
 ## 📚 Tài liệu chi tiết
 
+* [Docs/README.md](Docs/README.md) — Mục lục quy ước phân tách tài liệu `GLOBAL_*` (toàn cục) và `MODEL_CHANGES_*` (model/reward).
+* [Docs/GLOBAL_CHANGES.md](Docs/GLOBAL_CHANGES.md) — Tổng hợp thay đổi toàn cục mới nhất (7 bản đồ, cảm biến Egocentric + góc chữ L, `SHAPED_V11→V13`, sửa lỗi gốc).
+* [Docs/MODEL_CHANGES_V5.md](Docs/MODEL_CHANGES_V5.md) — Báo cáo Model Đợt 5 (`SHAPED_V10`, pause-during-PPO, Auto-Heatmap).
+* [Docs/MODEL_CHANGES_V4.md](Docs/MODEL_CHANGES_V4.md) — Báo cáo Model Đợt 4 (`SHAPED_V9`, bảo vệ bắn dội 2 lần nảy, bất tử `1.0s`).
 * [Docs/HUONG_PHAT_TRIEN.md](Docs/HUONG_PHAT_TRIEN.md) — Kế hoạch phát triển tiếp theo: MARL (League/Elo/2v2), Giải đấu LLM Local (Ollama) & phân công Mac Air M1 / PC RTX 4060 Ti.
 * [Docs/AI_TRAINING_STAGES_AND_REWARDS.md](Docs/AI_TRAINING_STAGES_AND_REWARDS.md) — Sổ tay Reward Profiles, lộ trình Nấc 0 → Nấc 4 và bảng lệnh đầy đủ.
 * [Docs/AI_OPTIMIZATION_ROADMAP.md](Docs/AI_OPTIMIZATION_ROADMAP.md) — Phân tích kỹ thuật không gian quan sát, Reward Shaping & PPO.
-* [Docs/CHANGE_REPORT_V4.md](Docs/CHANGE_REPORT_V4.md) — Báo cáo Đợt 4 mới nhất (`SHAPED_V9`, bảo vệ bắn dội 2 lần nảy, bất tử `1.0s`, sửa BFS ôm tường & `heatmap_viz.py`).
-* [Docs/CHANGE_REPORT_V3.md](Docs/CHANGE_REPORT_V3.md) — Báo cáo Đợt 3 (Nấc 1–4 & Pipeline tự động).
 
 ---
 

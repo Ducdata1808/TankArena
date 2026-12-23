@@ -7,8 +7,13 @@ class_name RadarSensor
 @export var v2_wall_max_range: float = 600.0
 @export var arena_size: Vector2 = Vector2(1280.0, 720.0)
 @export var debug_draw: bool = false
+@export var draw_tactical_rings: bool = true
 
 var last_scan_results: Array[Dictionary] = []
+var last_enemy_dist_px: float = -1.0
+var last_enemy_has_los: bool = false
+var last_min_wall_dist_px: float = 600.0
+var last_corner_enclosed: bool = false
 var owner_player: CharacterBody2D = null
 
 func _ready() -> void:
@@ -115,6 +120,11 @@ func scan(player: CharacterBody2D) -> Dictionary:
 		los_query.collision_mask = 2 # Layer 2: Wall and Border
 		los_query.exclude = [player.get_rid(), enemy_node.get_rid()]
 		has_enemy_los = space_state.intersect_ray(los_query).is_empty()
+		last_enemy_dist_px = min_e_dist
+		last_enemy_has_los = has_enemy_los
+	else:
+		last_enemy_dist_px = -1.0
+		last_enemy_has_los = false
 				
 	flat_features.append(nearest_enemy_dist if found_enemy else 1.0)
 	flat_features.append(nearest_enemy_rel_angle / PI if found_enemy else 0.0)
@@ -185,25 +195,73 @@ func _build_v2_features(
 	has_enemy_los: bool,
 	bullet_node: Node2D
 ) -> Array[float]:
-	## Xây dựng vector đặc trưng v2 (tường, kẻ địch, đường nhìn, đạn nguy hiểm).
+	## Xây dựng vector đặc trưng v2 (30 chiều):
+	## Khi player.tank_controls == true, đồng bộ hoàn toàn sang hệ tọa độ gắn mũi xe (Egocentric)
+	## để mạng MLP đọc trực tiếp tường trước/trái/phải và hướng xoay trái/phải không cần tự xoay ma trận.
 	var feats: Array[float] = []
+	var is_egocentric: bool = bool(player.get("tank_controls"))
+	var min_wall_px: float = v2_wall_max_range
+	var raw_wall_px: Array[float] = []
 
-	# (16 dims) 16 tia quét Tường/Biên cố định theo World-space (0°, 22.5°, ..., 337.5°)
+	# (16 dims) 16 tia quét Tường/Biên (Egocentric theo mũi xe khi tank_controls=true).
+	# Riêng tia tiến thẳng (i=0) và lùi thẳng (i=8) quét kèm 2 vai xe (±19px) lấy min khoảng cách
+	# để xe cảm nhận đúng bề rộng thân tròn r=25px, không bị mắc vai vào đầu tường mỏng 20px trong mê cung.
 	for i in range(v2_wall_ray_count):
-		var world_angle = i * (TAU / float(v2_wall_ray_count))
-		var ray_end = my_pos + Vector2.from_angle(world_angle) * v2_wall_max_range
-		var wall_query = PhysicsRayQueryParameters2D.create(my_pos, ray_end)
+		var angle_offset = i * (TAU / float(v2_wall_ray_count))
+		var ray_angle = (my_rot + angle_offset) if is_egocentric else angle_offset
+		var dir_vec = Vector2.from_angle(ray_angle)
+		var hit_px: float = v2_wall_max_range
+
+		var wall_query = PhysicsRayQueryParameters2D.create(my_pos, my_pos + dir_vec * v2_wall_max_range)
 		wall_query.exclude = [player.get_rid()]
 		wall_query.collision_mask = 2 # Layer 2: Wall and Border
 		wall_query.collide_with_areas = false
 		wall_query.collide_with_bodies = true
 		var wall_hit = space_state.intersect_ray(wall_query)
-		var wall_dist_norm = 1.0
 		if wall_hit:
-			wall_dist_norm = clamp(my_pos.distance_to(wall_hit.position) / v2_wall_max_range, 0.0, 1.0)
-		feats.append(snapped(wall_dist_norm, 0.001))
+			hit_px = my_pos.distance_to(wall_hit.position)
 
-	# (6 dims) Trạng thái bản thân (World-space position + orientation + HP/Ammo)
+		if is_egocentric and (i == 0 or i == 8):
+			var side_perp = Vector2(-dir_vec.y, dir_vec.x) * 19.0
+			for sgn in [-1.0, 1.0]:
+				var shoulder_origin = my_pos + side_perp * sgn
+				# Kiểm tra điểm vai không nằm xuyên bên kia tường
+				var check_q = PhysicsRayQueryParameters2D.create(my_pos, shoulder_origin, 2, [player.get_rid()])
+				if not space_state.intersect_ray(check_q).is_empty():
+					hit_px = min(hit_px, 25.0)
+					continue
+				var sq = PhysicsRayQueryParameters2D.create(shoulder_origin, shoulder_origin + dir_vec * min(hit_px, 220.0), 2, [player.get_rid()])
+				sq.collide_with_areas = false
+				sq.collide_with_bodies = true
+				var s_hit = space_state.intersect_ray(sq)
+				if s_hit:
+					hit_px = min(hit_px, shoulder_origin.distance_to(s_hit.position))
+
+		if hit_px < min_wall_px:
+			min_wall_px = hit_px
+		raw_wall_px.append(hit_px)
+		var wall_dist_norm = clamp(hit_px / v2_wall_max_range, 0.0, 1.0)
+		feats.append(snapped(wall_dist_norm, 0.001))
+	last_min_wall_dist_px = min_wall_px
+
+	# Phát hiện góc hẹp / hốc chữ L tổng quát trên MỌI bản đồ:
+	# Chia 16 tia thành 4 hướng vuông góc (Trước, Phải, Sau, Trái). Nếu 2 hướng vuông góc liền kề
+	# cùng bị tường khóa sát < 72px -> xe đang lọt trong góc chữ L (dù ở biên hay giữa mê cung).
+	if raw_wall_px.size() >= 16:
+		const CORNER_CLOSE_PX: float = 72.0
+		var d_front = min(raw_wall_px[0], min(raw_wall_px[1], raw_wall_px[15]))
+		var d_right = min(raw_wall_px[4], min(raw_wall_px[3], raw_wall_px[5]))
+		var d_back = min(raw_wall_px[8], min(raw_wall_px[7], raw_wall_px[9]))
+		var d_left = min(raw_wall_px[12], min(raw_wall_px[11], raw_wall_px[13]))
+		var f_blk = d_front < CORNER_CLOSE_PX
+		var r_blk = d_right < CORNER_CLOSE_PX
+		var b_blk = d_back < CORNER_CLOSE_PX
+		var l_blk = d_left < CORNER_CLOSE_PX
+		last_corner_enclosed = (f_blk and r_blk) or (r_blk and b_blk) or (b_blk and l_blk) or (l_blk and f_blk)
+	else:
+		last_corner_enclosed = false
+
+	# (6 dims) Trạng thái bản thân (vị trí chuẩn hóa + hướng thân xe + HP/Ammo)
 	var hp_ratio = 1.0
 	var ammo_ratio = 1.0
 	if "current_health" in player and "max_health" in player:
@@ -218,17 +276,40 @@ func _build_v2_features(
 	feats.append(snapped(clamp(hp_ratio, 0.0, 1.0), 0.001))
 	feats.append(snapped(clamp(ammo_ratio, 0.0, 1.0), 0.001))
 
-	# (5 dims) Trạng thái đối thủ (World-space dx, dy, dist, has_los, aim_alignment)
-	# Khi khuất tường (has_los=false), (dx, dy) tự chuyển thành hướng rẽ vòng tường theo BFS
-	# để AI biết đi theo đường ngắn nhất qua khe tường thay vì đâm thẳng vào tường.
+	# (5 dims) Trạng thái đối thủ / hướng rẽ BFS:
+	# - Khi tank_controls=true (Egocentric): (cos Δθ, sin Δθ) đơn vị đồng nhất [-1, +1] cho CẢ LOS và BFS,
+	#   dist_norm, has_los, và ring_signal (-1=Vòng 1, 0=Vòng 2, +0.5=Vòng 3, +1=Ngoài tầm/khuất tường).
+	var max_arena_dim = max(arena_size.x, arena_size.y)
 	if enemy_node:
 		var aim_align = cos(angle_difference(my_rot, enemy_world_angle))
 		var level = player.get_tree().current_scene
+		var rcfg = RewardProfiles.get_config()
+		var r1_px = float(rcfg.get("ring1_danger_px", 160.0))
+		var r2_px = float(rcfg.get("ring2_safe_max_px", 420.0))
+		var r3_px = float(rcfg.get("ring3_outer_max_px", 720.0))
+
 		if has_enemy_los:
 			var delta_e = enemy_node.global_position - my_pos
-			feats.append(snapped(clamp(delta_e.x / arena_size.x, -1.0, 1.0), 0.001))
-			feats.append(snapped(clamp(delta_e.y / arena_size.y, -1.0, 1.0), 0.001))
-			feats.append(snapped(clamp(enemy_dist_px / arena_size.x, 0.0, 1.0), 0.001))
+			if is_egocentric:
+				var local_dir = delta_e.normalized().rotated(-my_rot) if delta_e.length_squared() > 1e-4 else Vector2.RIGHT
+				var ring_sig: float = 1.0
+				if enemy_dist_px < r1_px:
+					ring_sig = -1.0
+				elif enemy_dist_px <= r2_px:
+					ring_sig = 0.0
+				elif enemy_dist_px <= r3_px:
+					ring_sig = 0.5
+				feats.append(snapped(clamp(local_dir.x, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(local_dir.y, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(enemy_dist_px / max_arena_dim, 0.0, 1.0), 0.001))
+				feats.append(1.0)
+				feats.append(ring_sig)
+			else:
+				feats.append(snapped(clamp(delta_e.x / arena_size.x, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(delta_e.y / arena_size.y, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(enemy_dist_px / arena_size.x, 0.0, 1.0), 0.001))
+				feats.append(1.0)
+				feats.append(snapped(aim_align, 0.001))
 		else:
 			var nav_dir = (enemy_node.global_position - my_pos).normalized()
 			var nav_dist = enemy_dist_px
@@ -236,20 +317,28 @@ func _build_v2_features(
 				nav_dir = level.get_next_path_direction(my_pos, enemy_node.global_position)
 			if level and level.has_method("get_path_distance_px"):
 				nav_dist = level.get_path_distance_px(my_pos, enemy_node.global_position, true)
-			var max_nav_norm = max(1800.0, max(arena_size.x, arena_size.y) * 1.4)
-			feats.append(snapped(clamp(nav_dir.x, -1.0, 1.0), 0.001))
-			feats.append(snapped(clamp(nav_dir.y, -1.0, 1.0), 0.001))
-			feats.append(snapped(clamp(nav_dist / max_nav_norm, 0.0, 1.0), 0.001))
-		feats.append(1.0 if has_enemy_los else 0.0)
-		feats.append(snapped(aim_align, 0.001))
+			var max_nav_norm = max(1800.0, max_arena_dim * 1.4)
+			if is_egocentric:
+				var local_nav = nav_dir.normalized().rotated(-my_rot) if nav_dir.length_squared() > 1e-4 else Vector2.RIGHT
+				feats.append(snapped(clamp(local_nav.x, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(local_nav.y, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(nav_dist / max_nav_norm, 0.0, 1.0), 0.001))
+				feats.append(0.0)
+				feats.append(1.0) # Khuất tường -> tiến theo BFS
+			else:
+				feats.append(snapped(clamp(nav_dir.x, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(nav_dir.y, -1.0, 1.0), 0.001))
+				feats.append(snapped(clamp(nav_dist / max_nav_norm, 0.0, 1.0), 0.001))
+				feats.append(0.0)
+				feats.append(snapped(aim_align, 0.001))
 	else:
 		feats.append(0.0)
 		feats.append(0.0)
 		feats.append(1.0)
 		feats.append(0.0)
-		feats.append(0.0)
+		feats.append(1.0)
 
-	# (3 dims) Đạn nguy hiểm nhất (World-space dx, dy, approaching_speed)
+	# (3 dims) Đạn nguy hiểm nhất (Egocentric: local_fwd, local_right, approaching_speed)
 	if bullet_node and is_instance_valid(bullet_node):
 		var delta_b = bullet_node.global_position - my_pos
 		var approaching = 0.0
@@ -258,8 +347,9 @@ func _build_v2_features(
 			var to_me = -delta_b
 			if to_me.length_squared() > 1e-4:
 				approaching = clamp(b_vel.dot(to_me.normalized()) / 400.0, -1.0, 1.0)
-		feats.append(snapped(clamp(delta_b.x / 600.0, -1.0, 1.0), 0.001))
-		feats.append(snapped(clamp(delta_b.y / 600.0, -1.0, 1.0), 0.001))
+		var b_vec = delta_b.rotated(-my_rot) if is_egocentric else delta_b
+		feats.append(snapped(clamp(b_vec.x / 600.0, -1.0, 1.0), 0.001))
+		feats.append(snapped(clamp(b_vec.y / 600.0, -1.0, 1.0), 0.001))
 		feats.append(snapped(approaching, 0.001))
 	else:
 		feats.append(0.0)
@@ -288,3 +378,16 @@ func _draw() -> void:
 			
 		draw_line(Vector2.ZERO, local_end, col, 1.5)
 		draw_circle(local_end, 3.0, col)
+
+	if draw_tactical_rings:
+		var cfg = RewardProfiles.get_config()
+		var r1 = float(cfg.get("ring1_danger_px", 160.0))
+		var r2 = float(cfg.get("ring2_safe_max_px", 420.0))
+		var r3 = float(cfg.get("ring3_outer_max_px", 720.0))
+		var in_r1 = last_enemy_dist_px >= 0.0 and last_enemy_dist_px < r1 and last_enemy_has_los
+		var in_r2 = last_enemy_dist_px >= r1 and last_enemy_dist_px <= r2 and last_enemy_has_los
+		var in_r3 = last_enemy_dist_px > r2 and last_enemy_dist_px <= r3 and last_enemy_has_los
+
+		draw_arc(Vector2.ZERO, r1, 0.0, TAU, 64, Color(1.0, 0.25, 0.25, 0.85 if in_r1 else 0.30), 2.5 if in_r1 else 1.2, true)
+		draw_arc(Vector2.ZERO, r2, 0.0, TAU, 80, Color(0.20, 0.90, 0.35, 0.80 if in_r2 else 0.25), 2.5 if in_r2 else 1.2, true)
+		draw_arc(Vector2.ZERO, r3, 0.0, TAU, 96, Color(0.25, 0.65, 1.0, 0.75 if in_r3 else 0.20), 2.5 if in_r3 else 1.2, true)

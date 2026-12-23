@@ -10,7 +10,7 @@ class_name Level
 @export var reward_profile: RewardProfiles.Profile = RewardProfiles.Profile.SHAPED_V6
 @export_range(0.0, 120.0, 1.0) var max_rl_round_time_sec: float = 60.0
 @export var randomize_spawn_in_rl: bool = true
-@export var use_general_random_spawn: bool = false
+@export var use_general_random_spawn: bool = true
 @export var use_dynamic_round_timeout: bool = false
 @export var auto_curriculum_enabled: bool = false
 @export var show_game_over_when_playing: bool = true
