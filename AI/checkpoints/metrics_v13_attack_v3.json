@@ -1,0 +1,21 @@
+{
+  "final_iteration": 2059,
+  "iterations_completed": 400,
+  "total_env_steps": 819400,
+  "total_episodes": 19641,
+  "best_mean_reward": 9.034,
+  "final_mean_reward": 3.362,
+  "win_rate": 0.56,
+  "loss_rate": 0.44,
+  "timeout_rate": 0.0,
+  "curriculum_stage": 3,
+  "obs_version": "v3",
+  "frame_stack": 3,
+  "action_mode": "discrete_sep",
+  "reward_profile": "SHAPED_V13",
+  "self_play": true,
+  "save_path": "/Users/giabao/Desktop/GitHub/TankArena/AI/checkpoints/best_rl_v13_attack_v3.pt",
+  "latest_path": "/Users/giabao/Desktop/GitHub/TankArena/AI/checkpoints/best_rl_v13_attack_v3_latest.pt",
+  "heatmap_path": "/Users/giabao/Desktop/GitHub/TankArena/AI/heatmaps_v13_attack/heatmap_iter_2059.html",
+  "elapsed_sec": 2062.5
+}

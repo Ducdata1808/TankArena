@@ -507,8 +507,8 @@ def parse_args(argv: Optional[List[str]] = None):
         "--reward_profile",
         type=str,
         default=None,
-        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9", "SHAPED_V10", "SHAPED_V11", "SHAPED_V12", "SHAPED_V13"],
-        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Self-Play: SHAPED_V8/V9/V10, 3-Ring: SHAPED_V11/V12/V13)",
+        choices=["LEGACY_V1", "SHAPED_V2", "SHAPED_V3", "SHAPED_V4", "SHAPED_V5", "SHAPED_V6", "SHAPED_V7", "SHAPED_V8", "SHAPED_V9", "SHAPED_V10", "SHAPED_V11", "SHAPED_V12", "SHAPED_V13", "SHAPED_V14", "SHAPED_V15"],
+        help="Chọn Reward Profile truyền sang Godot (Nấc 0: SHAPED_V6, Nấc 1: SHAPED_V7, Self-Play: SHAPED_V8/V9/V10, 3-Ring: SHAPED_V11..V15)",
     )
     parser.add_argument("--num_envs", type=int, default=None, help="Số môi trường Godot song song (mặc định: theo profile khi bật --launch_godot, hoặc 1 nếu mở tay)")
     parser.add_argument("--launch_godot", action="store_true", help="Tự động khởi chạy N tiến trình Godot --headless song song để tối đa tốc độ train")
@@ -532,7 +532,7 @@ def parse_args(argv: Optional[List[str]] = None):
     parser.add_argument("--batch_size", type=int, default=None, help="Kích thước mini-batch khi cập nhật PPO (mặc định theo profile)")
     parser.add_argument("--lr", type=float, default=None, help="Learning Rate ban đầu (mặc định theo profile)")
     parser.add_argument("--lr_final", type=float, default=5e-5, help="Learning Rate cuối khi bật Annealing")
-    parser.add_argument("--entropy_start", type=float, default=0.025, help="Hệ số Entropy ban đầu")
+    parser.add_argument("--entropy_start", type=float, default=None, help="Hệ số Entropy ban đầu (mặc định: 0.025 khi train mới, 0.008 khi --resume)")
     parser.add_argument("--entropy_end", type=float, default=0.004, help="Hệ số Entropy cuối để hành động dứt khoát")
     parser.add_argument("--target_kl", type=float, default=0.02, help="Ngưỡng KL Early Stopping (0 để tắt)")
     parser.add_argument("--no_anneal", action="store_true", help="Tắt giảm dần Learning Rate & Entropy")
@@ -548,6 +548,8 @@ def parse_args(argv: Optional[List[str]] = None):
     parser.add_argument("--self_play", action="store_true", help="Bật chế độ Self-Play: cả Player 1 (từ pool) và Player 2 (learner) chạy qua TCP")
     parser.add_argument("--pool_dir", type=str, default="checkpoints/pool", help="Thư mục lưu & nạp checkpoint đối thủ cho Self-Play")
     parser.add_argument("--pool_save_interval", type=int, default=50, help="Lưu 1 snapshot vào pool mỗi N vòng (mặc định: 50)")
+    parser.add_argument("--pool_max_timeout", type=float, default=0.15, help="Ngưỡng tỉ lệ hết giờ tối đa (0..1) để cho phép lưu snapshot vào Pool (mặc định: 0.15)")
+    parser.add_argument("--pool_min_wr", type=float, default=0.35, help="Ngưỡng Win-Rate tối thiểu (0..1) để cho phép lưu snapshot vào Pool (mặc định: 0.35)")
     parser.add_argument("--self_play_recent_prob", type=float, default=0.8, help="Xác suất chọn đối thủ gần nhất trong pool (mặc định: 0.8)")
     parser.add_argument("--self_play_swap_episodes", type=int, default=1, help="Đổi đối thủ cho mỗi env sau bao nhiêu ván (mặc định: 1)")
     # Checkpoint & Metrics
@@ -922,6 +924,28 @@ def next_curriculum_stage(
     return current_stage
 
 
+def should_save_pool_snapshot(
+    timeout_rate: float,
+    win_rate: float,
+    num_episodes: int,
+    max_timeout_rate: float = 0.15,
+    min_win_rate: float = 0.35,
+    min_episodes: int = 10,
+) -> bool:
+    """
+    Cổng kiểm duyệt chất lượng Opponent Pool (chống lây nhiễm bot trốn góc / câu giờ):
+    Chỉ cho phép lưu snapshot vào pool khi đủ mẫu ván, tỉ lệ Timeout <= max_timeout_rate
+    và Win-Rate >= min_win_rate.
+    """
+    if num_episodes < min_episodes:
+        return False
+    if timeout_rate > max_timeout_rate:
+        return False
+    if win_rate < min_win_rate:
+        return False
+    return True
+
+
 def infer_round_outcome(packet: dict, episode_reward: float) -> str:
     explicit = str(packet.get("round_result", "")).strip().lower()
     if explicit in ("win", "loss", "timeout"):
@@ -1074,11 +1098,16 @@ def main(argv: Optional[List[str]] = None):
         f"launch_godot={args.launch_godot} (time_scale={time_scale:.1f}x, watch_envs={watch_envs}) | "
         f"self_play={args.self_play} | dynamic_timeout={args.dynamic_timeout} | general_spawn={args.general_spawn}"
     )
+    entropy_start = (
+        float(args.entropy_start)
+        if args.entropy_start is not None
+        else (0.008 if loaded_ckpt is not None else 0.025)
+    )
     print(
         f"[+] PPO: iterations={args.iterations} | rollout_steps={rollout_steps} | "
         f"ppo_epochs={ppo_epochs} | batch_size={batch_size} | target_kl={args.target_kl} | "
         f"lr={lr_start}->{args.lr_final if not args.no_anneal else lr_start} | "
-        f"entropy={args.entropy_start}->{args.entropy_end if not args.no_anneal else args.entropy_start}"
+        f"entropy={entropy_start}->{args.entropy_end if not args.no_anneal else entropy_start}"
     )
     if args.auto_curriculum and not args.self_play:
         print(
@@ -1283,11 +1312,11 @@ def main(argv: Optional[List[str]] = None):
             final_iteration = iteration
             if args.no_anneal:
                 current_lr = lr_start
-                current_entropy_coef = args.entropy_start
+                current_entropy_coef = entropy_start
             else:
                 current_lr = compute_linear_schedule(run_idx, args.iterations, lr_start, args.lr_final)
                 current_entropy_coef = compute_linear_schedule(
-                    run_idx, args.iterations, args.entropy_start, args.entropy_end
+                    run_idx, args.iterations, entropy_start, args.entropy_end
                 )
             for param_group in optimizer.param_groups:
                 param_group["lr"] = current_lr
@@ -1637,11 +1666,20 @@ def main(argv: Optional[List[str]] = None):
                 if not os.path.exists(args.save_path):
                     torch.save(ckpt_payload, args.save_path)
 
-            # Self-Play: lưu snapshot định kỳ vào checkpoints/pool/
+            # Self-Play: lưu snapshot định kỳ vào checkpoints/pool/ (có cổng kiểm duyệt chống đầu độc Pool)
             pool_note = ""
             if pool_mgr is not None and args.pool_save_interval > 0 and (run_idx + 1) % args.pool_save_interval == 0:
-                saved_pool_path = pool_mgr.save_snapshot(ckpt_payload, iteration)
-                pool_note = f" [Pool:{os.path.basename(saved_pool_path)}]"
+                if should_save_pool_snapshot(
+                    timeout_rate=timeout_rate_50,
+                    win_rate=win_rate_50,
+                    num_episodes=n_out,
+                    max_timeout_rate=args.pool_max_timeout,
+                    min_win_rate=args.pool_min_wr,
+                ):
+                    saved_pool_path = pool_mgr.save_snapshot(ckpt_payload, iteration)
+                    pool_note = f" [Pool:{os.path.basename(saved_pool_path)}]"
+                else:
+                    pool_note = f" [Pool:SKIP TO={timeout_rate_50 * 100:.0f}% WR={win_rate_50 * 100:.0f}%]"
 
             # Auto-Heatmap: cập nhật heatmap_latest.html liên tục mỗi live_interval vòng,
             # và lưu mốc heatmap_iter_XXXX.html mỗi heatmap_interval vòng (hoặc vòng cuối)

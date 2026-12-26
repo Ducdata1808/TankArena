@@ -15,6 +15,8 @@ var last_enemy_has_los: bool = false
 var last_min_wall_dist_px: float = 600.0
 var last_corner_enclosed: bool = false
 var owner_player: CharacterBody2D = null
+var _prev_rot: float = 0.0
+var _has_prev_rot: bool = false
 
 func _ready() -> void:
 	## Lấy tham chiếu tới Player cha khi khởi tạo.
@@ -200,6 +202,8 @@ func _build_v2_features(
 	## để mạng MLP đọc trực tiếp tường trước/trái/phải và hướng xoay trái/phải không cần tự xoay ma trận.
 	var feats: Array[float] = []
 	var is_egocentric: bool = bool(player.get("tank_controls"))
+	var rcfg: Dictionary = RewardProfiles.get_config()
+	var shoulder_offset_px: float = float(rcfg.get("radar_shoulder_offset_px", 19.0))
 	var min_wall_px: float = v2_wall_max_range
 	var raw_wall_px: Array[float] = []
 
@@ -222,7 +226,7 @@ func _build_v2_features(
 			hit_px = my_pos.distance_to(wall_hit.position)
 
 		if is_egocentric and (i == 0 or i == 8):
-			var side_perp = Vector2(-dir_vec.y, dir_vec.x) * 19.0
+			var side_perp = Vector2(-dir_vec.y, dir_vec.x) * shoulder_offset_px
 			for sgn in [-1.0, 1.0]:
 				var shoulder_origin = my_pos + side_perp * sgn
 				# Kiểm tra điểm vai không nằm xuyên bên kia tường
@@ -261,7 +265,10 @@ func _build_v2_features(
 	else:
 		last_corner_enclosed = false
 
-	# (6 dims) Trạng thái bản thân (vị trí chuẩn hóa + hướng thân xe + HP/Ammo)
+	# (6 dims) Trạng thái bản thân:
+	# - V14+ (ego_kinematic_self=true & tank_controls=true): [v_fwd, v_lat, ang_vel, touching_wall, hp, ammo]
+	#   bất biến 100% theo vị trí sân (xóa học vẹt góc P1/P2) và có cảm giác chạm tường/trượt tường trực tiếp.
+	# - Profile cũ: giữ nguyên [pos_x/W, pos_y/H, cos(rot), sin(rot), hp, ammo] để tương thích ngược.
 	var hp_ratio = 1.0
 	var ammo_ratio = 1.0
 	if "current_health" in player and "max_health" in player:
@@ -269,10 +276,33 @@ func _build_v2_features(
 	if "current_ammo" in player and "max_ammo" in player:
 		ammo_ratio = float(player.current_ammo) / max(1.0, float(player.max_ammo))
 
-	feats.append(snapped(clamp(my_pos.x / arena_size.x, 0.0, 1.0), 0.001))
-	feats.append(snapped(clamp(my_pos.y / arena_size.y, 0.0, 1.0), 0.001))
-	feats.append(snapped(cos(my_rot), 0.001))
-	feats.append(snapped(sin(my_rot), 0.001))
+	if is_egocentric and bool(rcfg.get("ego_kinematic_self", false)):
+		var max_spd: float = max(1.0, float(player.get("speed")) if player.get("speed") != null else 220.0)
+		var local_vel: Vector2 = player.velocity.rotated(-my_rot)
+		var v_fwd_norm: float = clamp(local_vel.x / max_spd, -1.0, 1.0)
+		var v_lat_norm: float = clamp(local_vel.y / max_spd, -1.0, 1.0)
+		var ang_vel_norm: float = 0.0
+		if _has_prev_rot:
+			ang_vel_norm = clamp(angle_difference(_prev_rot, my_rot) / 0.36, -1.0, 1.0)
+		_prev_rot = my_rot
+		_has_prev_rot = true
+		var touching_wall_f: float = 0.0
+		for ci in range(player.get_slide_collision_count()):
+			var col = player.get_slide_collision(ci)
+			if col:
+				var collider = col.get_collider()
+				if collider and not collider.has_method("take_damage"):
+					touching_wall_f = 1.0
+					break
+		feats.append(snapped(v_fwd_norm, 0.001))
+		feats.append(snapped(v_lat_norm, 0.001))
+		feats.append(snapped(ang_vel_norm, 0.001))
+		feats.append(touching_wall_f)
+	else:
+		feats.append(snapped(clamp(my_pos.x / arena_size.x, 0.0, 1.0), 0.001))
+		feats.append(snapped(clamp(my_pos.y / arena_size.y, 0.0, 1.0), 0.001))
+		feats.append(snapped(cos(my_rot), 0.001))
+		feats.append(snapped(sin(my_rot), 0.001))
 	feats.append(snapped(clamp(hp_ratio, 0.0, 1.0), 0.001))
 	feats.append(snapped(clamp(ammo_ratio, 0.0, 1.0), 0.001))
 
@@ -283,7 +313,6 @@ func _build_v2_features(
 	if enemy_node:
 		var aim_align = cos(angle_difference(my_rot, enemy_world_angle))
 		var level = player.get_tree().current_scene
-		var rcfg = RewardProfiles.get_config()
 		var r1_px = float(rcfg.get("ring1_danger_px", 160.0))
 		var r2_px = float(rcfg.get("ring2_safe_max_px", 420.0))
 		var r3_px = float(rcfg.get("ring3_outer_max_px", 720.0))

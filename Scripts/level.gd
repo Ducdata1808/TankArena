@@ -107,6 +107,8 @@ func _physics_process(delta: float) -> void:
 	if not _path_grid_ready:
 		_path_grid.build_from_world(get_world_2d().direct_space_state, 30.0, arena_size)
 		_path_grid_ready = true
+		if use_general_random_spawn and randomize_spawn_in_rl and (_self_play_mode or OS.get_cmdline_user_args().size() > 0):
+			reset_round()
 
 	if is_resetting or _active_round_time_limit <= 0.0:
 		return
@@ -250,10 +252,10 @@ func reset_round() -> void:
 	var p2_pos: Vector2 = spawns[2]
 	var p2_rot: float = spawns[3]
 
-	# Cập nhật timeout động theo khoảng cách đường đi BFS (đủ thời gian cho cơ chế bất tử 1.0s & 3 HP)
+	# Cập nhật timeout động theo khoảng cách đường đi BFS (gọn ~20-28s khớp tầm nhìn gamma PPO, chống câu giờ)
 	if (use_dynamic_round_timeout or arena_size.x > 1300.0 or arena_size.y > 740.0) and max_rl_round_time_sec > 0.0:
 		var init_path_dist = get_path_distance_px(p1_pos, p2_pos, false)
-		_active_round_time_limit = max(35.0, init_path_dist / 65.0 + 22.0)
+		_active_round_time_limit = max(20.0, init_path_dist / 95.0 + 13.0)
 	else:
 		_active_round_time_limit = max_rl_round_time_sec
 	

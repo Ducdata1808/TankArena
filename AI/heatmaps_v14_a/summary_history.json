@@ -1,0 +1,155 @@
+[
+  {
+    "iteration": 1985,
+    "label": "Iter 1985 | SHAPED_V14 | v3 | WR:46% TO:0% | R:+0.27",
+    "total_matches": 2939,
+    "maps": [
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 798,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 33.0,
+        "border_pct": 13.0,
+        "corner_pct": 4.2
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 771,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 31.4,
+        "border_pct": 14.4,
+        "corner_pct": 4.2
+      },
+      {
+        "map": "map_pillars",
+        "matches": 931,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 28.6,
+        "border_pct": 16.4,
+        "corner_pct": 3.2
+      },
+      {
+        "map": "map_corridors",
+        "matches": 439,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 23.2,
+        "border_pct": 18.9,
+        "corner_pct": 4.5
+      }
+    ]
+  },
+  {
+    "iteration": 2035,
+    "label": "Iter 2035 | SHAPED_V14 | v3 | WR:56% TO:0% | R:+2.77",
+    "total_matches": 2585,
+    "maps": [
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 708,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 27.9,
+        "border_pct": 11.9,
+        "corner_pct": 7.1
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 691,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 26.3,
+        "border_pct": 16.4,
+        "corner_pct": 6.2
+      },
+      {
+        "map": "map_pillars",
+        "matches": 818,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 27.1,
+        "border_pct": 16.4,
+        "corner_pct": 4.1
+      },
+      {
+        "map": "map_corridors",
+        "matches": 368,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 33.5,
+        "border_pct": 14.9,
+        "corner_pct": 3.9
+      }
+    ]
+  },
+  {
+    "iteration": 2085,
+    "label": "Iter 2085 | SHAPED_V14 | v3 | WR:58% TO:0% | R:+4.79",
+    "total_matches": 2558,
+    "maps": [
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 642,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 29.5,
+        "border_pct": 13.8,
+        "corner_pct": 7.4
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 687,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 40.5,
+        "border_pct": 9.3,
+        "corner_pct": 1.9
+      },
+      {
+        "map": "map_pillars",
+        "matches": 845,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 28.8,
+        "border_pct": 16.5,
+        "corner_pct": 4.2
+      },
+      {
+        "map": "map_corridors",
+        "matches": 384,
+        "p1_samples": 2000,
+        "p2_samples": 2000,
+        "p1_shots": 200,
+        "p2_shots": 200,
+        "center_pct": 21.9,
+        "border_pct": 15.8,
+        "corner_pct": 3.2
+      }
+    ]
+  }
+]

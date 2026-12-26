@@ -1,4 +1,4 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dwnwal80k0gsm"]
 
 [ext_resource type="Script" uid="uid://cy460agnv8t2k" path="res://Scripts/level.gd" id="1_level_script"]
 [ext_resource type="PackedScene" uid="uid://dtyk5nx6d1u6v" path="res://Scenes/wall.tscn" id="1_tumq0"]
@@ -14,289 +14,289 @@ size = Vector2(140, 20)
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_diag"]
 size = Vector2(20, 110)
 
-[node name="Level" type="Node2D"]
+[node name="Level" type="Node2D" unique_id=1839861118]
 script = ExtResource("1_level_script")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="ColorRect" parent="." unique_id=1777782698]
 offset_right = 1.0
 offset_bottom = 1.0
 scale = Vector2(1280, 720)
 offset_transform_enabled = true
 color = Color(0.87058824, 1, 0.84313726, 1)
 
-[node name="Borders" type="Node2D" parent="."]
+[node name="Borders" type="Node2D" parent="." unique_id=7473279]
 
-[node name="Wall" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall" parent="Borders" unique_id=1843645587 instance=ExtResource("1_tumq0")]
 position = Vector2(-10, 250)
 
-[node name="Wall2" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall2" parent="Borders" unique_id=405471889 instance=ExtResource("1_tumq0")]
 position = Vector2(-10, 720)
 
-[node name="Wall3" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall3" parent="Borders" unique_id=1471198152 instance=ExtResource("1_tumq0")]
 position = Vector2(1290, 250)
 
-[node name="Wall4" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall4" parent="Borders" unique_id=197579117 instance=ExtResource("1_tumq0")]
 position = Vector2(1290, 720)
 
-[node name="Wall5" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall5" parent="Borders" unique_id=1843473857 instance=ExtResource("1_tumq0")]
 position = Vector2(250, -10)
 rotation = 1.5707964
 
-[node name="Wall6" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall6" parent="Borders" unique_id=1818050663 instance=ExtResource("1_tumq0")]
 position = Vector2(750, -10)
 rotation = 1.5707964
 
-[node name="Wall7" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall7" parent="Borders" unique_id=1840482281 instance=ExtResource("1_tumq0")]
 position = Vector2(1250, -10)
 rotation = 1.5707964
 
-[node name="Wall8" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall8" parent="Borders" unique_id=1910861197 instance=ExtResource("1_tumq0")]
 position = Vector2(250, 730)
 rotation = 1.5707964
 
-[node name="Wall9" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall9" parent="Borders" unique_id=1499678537 instance=ExtResource("1_tumq0")]
 position = Vector2(750, 730)
 rotation = 1.5707964
 
-[node name="Wall10" parent="Borders" instance=ExtResource("1_tumq0")]
+[node name="Wall10" parent="Borders" unique_id=406907024 instance=ExtResource("1_tumq0")]
 position = Vector2(1250, 730)
 rotation = 1.5707964
 
-[node name="Walls" type="Node2D" parent="."]
+[node name="Walls" type="Node2D" parent="." unique_id=1101850821]
 
-[node name="Zig1_Top" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig1_Top" type="StaticBody2D" parent="Walls" unique_id=940301085 groups=["walls"]]
 position = Vector2(220, 75)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig1_Top"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig1_Top" unique_id=2146175622]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig1_Top"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig1_Top" unique_id=1361002531]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig1_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig1_Mid" type="StaticBody2D" parent="Walls" unique_id=1789047426 groups=["walls"]]
 position = Vector2(220, 365)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig1_Mid"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig1_Mid" unique_id=1240681759]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig1_Mid"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig1_Mid" unique_id=235357577]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig2_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig2_Mid" type="StaticBody2D" parent="Walls" unique_id=1943349010 groups=["walls"]]
 position = Vector2(440, 355)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig2_Mid"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig2_Mid" unique_id=1071556470]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig2_Mid"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig2_Mid" unique_id=1865796317]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig2_Bot" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig2_Bot" type="StaticBody2D" parent="Walls" unique_id=423422054 groups=["walls"]]
 position = Vector2(440, 645)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig2_Bot"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig2_Bot" unique_id=950769581]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig2_Bot"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig2_Bot" unique_id=1502944020]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig3_Top" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig3_Top" type="StaticBody2D" parent="Walls" unique_id=937853695 groups=["walls"]]
 position = Vector2(840, 75)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig3_Top"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig3_Top" unique_id=409610118]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig3_Top"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig3_Top" unique_id=1966459026]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig3_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig3_Mid" type="StaticBody2D" parent="Walls" unique_id=1981803021 groups=["walls"]]
 position = Vector2(840, 365)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig3_Mid"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig3_Mid" unique_id=1145733348]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig3_Mid"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig3_Mid" unique_id=959528599]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig4_Mid" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig4_Mid" type="StaticBody2D" parent="Walls" unique_id=75163654 groups=["walls"]]
 position = Vector2(1060, 355)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig4_Mid"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig4_Mid" unique_id=1147597122]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig4_Mid"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig4_Mid" unique_id=110360915]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Zig4_Bot" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="Zig4_Bot" type="StaticBody2D" parent="Walls" unique_id=152817126 groups=["walls"]]
 position = Vector2(1060, 645)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig4_Bot"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/Zig4_Bot" unique_id=51269230]
 shape = SubResource("RectangleShape2D_v150")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/Zig4_Bot"]
+[node name="ColorRect" type="ColorRect" parent="Walls/Zig4_Bot" unique_id=482891512]
 offset_left = -10.0
 offset_top = -75.0
 offset_right = 10.0
 offset_bottom = 75.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="HookTopLeft" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="HookTopLeft" type="StaticBody2D" parent="Walls" unique_id=1714849254 groups=["walls"]]
 position = Vector2(440, 150)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/HookTopLeft"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/HookTopLeft" unique_id=1290302370]
 shape = SubResource("RectangleShape2D_h140")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/HookTopLeft"]
+[node name="ColorRect" type="ColorRect" parent="Walls/HookTopLeft" unique_id=2039594365]
 offset_left = -70.0
 offset_top = -10.0
 offset_right = 70.0
 offset_bottom = 10.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="HookBotRight" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="HookBotRight" type="StaticBody2D" parent="Walls" unique_id=1852752905 groups=["walls"]]
 position = Vector2(840, 570)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/HookBotRight"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/HookBotRight" unique_id=833906449]
 shape = SubResource("RectangleShape2D_h140")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/HookBotRight"]
+[node name="ColorRect" type="ColorRect" parent="Walls/HookBotRight" unique_id=1885882052]
 offset_left = -70.0
 offset_top = -10.0
 offset_right = 70.0
 offset_bottom = 10.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="GateLeft" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="GateLeft" type="StaticBody2D" parent="Walls" unique_id=1914421937 groups=["walls"]]
 position = Vector2(220, 570)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/GateLeft"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/GateLeft" unique_id=130822129]
 shape = SubResource("RectangleShape2D_h140")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/GateLeft"]
+[node name="ColorRect" type="ColorRect" parent="Walls/GateLeft" unique_id=931428266]
 offset_left = -70.0
 offset_top = -10.0
 offset_right = 70.0
 offset_bottom = 10.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="GateRight" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="GateRight" type="StaticBody2D" parent="Walls" unique_id=1689798927 groups=["walls"]]
 position = Vector2(1060, 150)
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/GateRight"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/GateRight" unique_id=1406718012]
 shape = SubResource("RectangleShape2D_h140")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/GateRight"]
+[node name="ColorRect" type="ColorRect" parent="Walls/GateRight" unique_id=888941833]
 offset_left = -70.0
 offset_top = -10.0
 offset_right = 70.0
 offset_bottom = 10.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="DiagTop" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="DiagTop" type="StaticBody2D" parent="Walls" unique_id=161906014 groups=["walls"]]
 position = Vector2(640, 130)
 rotation = 0.7853982
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagTop"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagTop" unique_id=61211722]
 shape = SubResource("RectangleShape2D_diag")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/DiagTop"]
+[node name="ColorRect" type="ColorRect" parent="Walls/DiagTop" unique_id=695468802]
 offset_left = -10.0
 offset_top = -55.0
 offset_right = 10.0
 offset_bottom = 55.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="DiagCenter" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="DiagCenter" type="StaticBody2D" parent="Walls" unique_id=1332555463 groups=["walls"]]
 position = Vector2(640, 360)
 rotation = -0.7853982
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagCenter"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagCenter" unique_id=196742217]
 shape = SubResource("RectangleShape2D_diag")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/DiagCenter"]
+[node name="ColorRect" type="ColorRect" parent="Walls/DiagCenter" unique_id=1661510419]
 offset_left = -10.0
 offset_top = -55.0
 offset_right = 10.0
 offset_bottom = 55.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="DiagBot" type="StaticBody2D" parent="Walls" groups=["walls"]]
+[node name="DiagBot" type="StaticBody2D" parent="Walls" unique_id=1515609915 groups=["walls"]]
 position = Vector2(640, 590)
 rotation = 0.7853982
 collision_layer = 2
 collision_mask = 0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagBot"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Walls/DiagBot" unique_id=1377598686]
 shape = SubResource("RectangleShape2D_diag")
 
-[node name="ColorRect" type="ColorRect" parent="Walls/DiagBot"]
+[node name="ColorRect" type="ColorRect" parent="Walls/DiagBot" unique_id=999688353]
 offset_left = -10.0
 offset_top = -55.0
 offset_right = 10.0
 offset_bottom = 55.0
 color = Color(0.011764706, 0, 0, 1)
 
-[node name="Player1" parent="." instance=ExtResource("2_player")]
+[node name="Player1" parent="." unique_id=1076370771 instance=ExtResource("2_player")]
 position = Vector2(100, 100)
 rotation = 0.785398
 
-[node name="Player2" parent="." instance=ExtResource("2_player")]
+[node name="Player2" parent="." unique_id=60176547 instance=ExtResource("2_player")]
 position = Vector2(1180, 620)
 rotation = -2.35619
 player_id = 2
@@ -306,4 +306,4 @@ barrel_color = Color(0.65, 0.15, 0.1, 1)
 bullet_color = Color(1, 0.42, 0.08, 1)
 ai_network_mode = true
 
-[node name="UI" parent="." instance=ExtResource("3_ui")]
+[node name="UI" parent="." unique_id=892156766 instance=ExtResource("3_ui")]

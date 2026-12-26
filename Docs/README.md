@@ -19,6 +19,7 @@ Thư mục `Docs/` phân tách rõ **2 nhóm tài liệu** theo tiền tố tên
 
 | File | Nội dung chính |
 | :--- | :--- |
+| **[MODEL_CHANGES_V6.md](MODEL_CHANGES_V6.md)** *(Mới nhất)* | Đợt 6: `SHAPED_V14` — 3 vòng chuẩn 7 map (`135 / 155–380 / 560 px`), chống trượt tường lũy tiến, gỡ kẹt vai `24 px`, Shoot-and-Scoot, phễu góc trúng đạn đạo + `aim_snap_assist` 60Hz. |
 | **[MODEL_CHANGES_V5.md](MODEL_CHANGES_V5.md)** | Đợt 5: Đồng bộ Pause khi PPO update, collider tròn, `SHAPED_V10`, Auto-Heatmap. |
 | **[MODEL_CHANGES_V4.md](MODEL_CHANGES_V4.md)** | Đợt 4: `SHAPED_V9`, bảo vệ bắn dội 2 lần nảy, bất tử `1.0s`, BFS `agent_radius=34`. |
 | **[MODEL_CHANGES_V3.md](MODEL_CHANGES_V3.md)** | Đợt 3: Lộ trình Nấc 1–4 (`SHAPED_V7/V8`, Self-Play Pool, `v3` 90 chiều, `eval_rl.py`, Pipeline tự động). |
@@ -28,6 +29,7 @@ Thư mục `Docs/` phân tách rõ **2 nhóm tài liệu** theo tiền tố tên
 ---
 
 ## 3. Tài Liệu Kiến Trúc & Lộ Trình Dài Hạn (`AI_*.md`, `HUONG_PHAT_TRIEN.md`)
+* **[AI_TRAINING_FRAMEWORK_AND_ARENA.md](AI_TRAINING_FRAMEWORK_AND_ARENA.md)** *(Mới)* — Thiết kế bộ khung train RL đa kiến trúc (`SeparateMLP`, `ResMLP`, `MoE`, `RadarConv`), giáo án 1 lệnh, giải đấu Elo 7 map & mở rộng lai ghép `LLM Local + RL Local`.
 * **[AI_OPTIMIZATION_ROADMAP.md](AI_OPTIMIZATION_ROADMAP.md)** — Phân tích kỹ thuật không gian quan sát, Reward Shaping & PPO.
 * **[AI_TRAINING_STAGES_AND_REWARDS.md](AI_TRAINING_STAGES_AND_REWARDS.md)** — Sổ tay chuẩn Reward Profiles và lộ trình Nấc 0 → Nấc 4.
 * **[HUONG_PHAT_TRIEN.md](HUONG_PHAT_TRIEN.md)** — Định hướng mở rộng MARL, giải đấu LLM Local & phân công phần cứng.

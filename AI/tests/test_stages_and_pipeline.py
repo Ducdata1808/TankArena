@@ -33,8 +33,10 @@ from train_rl import (
     infer_obs_version_from_checkpoint,
     infer_round_outcome,
     next_curriculum_stage,
+    parse_args as parse_train_args,
     parse_curriculum_thresholds,
     resolve_training_scenes,
+    should_save_pool_snapshot,
 )
 from eval_rl import run_behavioral_probe
 from play_vs_rl import load_trained_rl_model, resolve_difficulty_settings
@@ -369,6 +371,25 @@ class Stage4AndPipelineTests(unittest.TestCase):
                 "Scenes/Maps/map_pillars.tscn",
             ],
         )
+
+    def test_train_rl_accepts_shaped_v14(self):
+        parsed = parse_train_args(["--reward_profile", "SHAPED_V14"])
+        self.assertEqual(parsed.reward_profile, "SHAPED_V14")
+        self.assertIsNone(parsed.entropy_start)
+        parsed_ent = parse_train_args(["--reward_profile", "SHAPED_V14", "--entropy_start", "0.012"])
+        self.assertAlmostEqual(parsed_ent.entropy_start, 0.012)
+        parsed_v15 = parse_train_args(["--reward_profile", "SHAPED_V15"])
+        self.assertEqual(parsed_v15.reward_profile, "SHAPED_V15")
+        self.assertAlmostEqual(parsed_v15.pool_max_timeout, 0.15)
+        self.assertAlmostEqual(parsed_v15.pool_min_wr, 0.35)
+
+    def test_pool_quality_gate_blocks_high_timeout_or_low_wr(self):
+        self.assertTrue(should_save_pool_snapshot(timeout_rate=0.0, win_rate=0.70, num_episodes=50))
+        self.assertTrue(should_save_pool_snapshot(timeout_rate=0.14, win_rate=0.40, num_episodes=20))
+        self.assertFalse(should_save_pool_snapshot(timeout_rate=0.68, win_rate=0.14, num_episodes=50))
+        self.assertFalse(should_save_pool_snapshot(timeout_rate=0.20, win_rate=0.55, num_episodes=50))
+        self.assertFalse(should_save_pool_snapshot(timeout_rate=0.0, win_rate=0.25, num_episodes=50))
+        self.assertFalse(should_save_pool_snapshot(timeout_rate=0.0, win_rate=0.80, num_episodes=5))
 
 
 if __name__ == "__main__":

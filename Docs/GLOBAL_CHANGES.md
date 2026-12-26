@@ -33,8 +33,8 @@
 
 ## 3. Vật Lý Điều Khiển, Sửa Lỗi Gốc & Chống Kẹt (`Scripts/player.gd`, `Scripts/ai_network_controller.gd`)
 
-* **Làm mượt điều khiển xe tăng ([Scripts/player.gd](file:///Users/giabao/Desktop/GitHub/TankArena/Scripts/player.gd)):**
-  * Thêm gia tốc/giảm tốc mượt (`move_accel = 1100.0`, `move_decel = 1400.0`, `velocity.move_toward`).
+* **Làm mượt điều khiển & tăng nhẹ độ linh hoạt xe tăng ([Scripts/player.gd](file:///Users/giabao/Desktop/GitHub/TankArena/Scripts/player.gd)):**
+  * Nâng tốc độ Tiến `220 → 245 px/s`, tỉ lệ số Lùi `0.60 → 0.72` (`132 → 176.4 px/s`, `@export var reverse_speed_ratio`), tốc độ xoay `4.5 → 4.6 rad/s`, gia tốc/phanh `move_accel = 1250.0`, `move_decel = 1550.0`.
   * **Sửa Sparring Bot (`_get_sparring_bot_dir`):** Quy đổi hướng mục tiêu & dẫn đường BFS sang lệnh `(steer_x, throttle_y)` chuẩn `tank_controls = true` (trước đó bot bị xoay tròn tại chỗ).
   * **Chặn đạn xuyên tường mỏng khi áp sát (`shoot()`):** Raycast từ tâm xe tới `Muzzle (38 px)` trên Layer 2 trước khi sinh đạn.
   * Đặt `recording_enabled = false` mặc định để tránh ghi đè file `Recordings/` khi chơi thử.
@@ -52,9 +52,12 @@
 
 * **`SHAPED_V11`:** Giới thiệu **3 Vòng Tròn Chiến Thuật** (`160 / 180–420 / 720 px`), ma trận thưởng bắn theo vòng (giữ 2 viên dự phòng ở Vòng 3) và miễn `stuck_penalty` khi xoay nòng tại chỗ.
 * **`SHAPED_V12`:** Cắt sạch thưởng đứng đơ thụ động (`ring2/ring3_position = 0.0`, `aim_reward = 0.002 < |time_penalty| = 0.003`), giảm nửa phạt tĩnh khớp nhịp `0.08s`, xóa bẫy cài số lùi, thêm phạt đứng im khi bị đạn lao tới (`-0.025`) hoặc ở Vòng 1 (`-0.020`).
-* **`SHAPED_V13` (Mặc định khuyên dùng cho 7 map mới):**
+* **`SHAPED_V13`:**
   * Thu gọn bán kính khớp hành lang mê cung: **Vòng 1 `< 115 px`**, **Vòng 2 `130 – 300 px`**, **Vòng 3 `300 – 500 px`**.
   * Kéo tấn công chủ động khi địch xa `> 320 px` (`approach_combat_range_px = 240.0`, `+0.004/px`), thưởng vừa chạy vừa bắn Vòng 2 (`+0.004`), phạt cố thủ vùng bán kính `65 px` quá `22` bước (`-0.015`), kết hợp phát hiện góc chữ L tổng quát.
+* **`SHAPED_V14` (Cấu hình theo key cho Radar & Controller — xem chi tiết [MODEL_CHANGES_V6.md](MODEL_CHANGES_V6.md)):**
+  * Tính lại 3 vòng theo phân vị LOS 7 map: **Vòng 1 `< 135 px`**, đệm `135–155 px`, **Vòng 2 `155–380 px`**, **Vòng 3 `380–560 px`**, kéo áp sát khi có LOS chỉ bật `> 460 px`.
+  * `radar_sensor.gd` đọc động `radar_shoulder_offset_px` (`24 px` ở V14, giữ `19 px` ở V13 trở về trước); `ai_network_controller.gd` bổ sung cơ chế bật theo cfg: chống trượt tường (`combat_strafe_requires_wall_free`, phạt tì tường lũy tiến), miễn phạt lùi/BFS khi kẹt, phễu ngắm góc trúng thật $\arcsin(28/d)$, giảm thưởng bắn tại chỗ và `aim_snap_assist` 60Hz.
 
 ---
 
@@ -77,5 +80,5 @@
 
 ## 6. Kiểm Chứng Hiện Tại
 
-* **Unit Tests ([AI/tests/](file:///Users/giabao/Desktop/GitHub/TankArena/AI/tests)):** **`29/29` PASS** (`0.166s`).
-* **Godot `4.7.2` Headless trên cả 7 bản đồ (`SHAPED_V13`):** **0 lỗi, 0 cảnh báo**.
+* **Unit Tests ([AI/tests/](file:///Users/giabao/Desktop/GitHub/TankArena/AI/tests)):** **`31/31` PASS** (`0.138s`, bổ sung `Pool Quality Gate`).
+* **Godot `4.7.2` Headless trên cả 7 bản đồ (`SHAPED_V15`, `SHAPED_V14` & `SHAPED_V13`):** **0 lỗi, 0 cảnh báo**.

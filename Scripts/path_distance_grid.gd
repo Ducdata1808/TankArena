@@ -128,8 +128,8 @@ func get_path_distance_px(from_pos: Vector2, to_pos: Vector2, smooth: bool = fal
 	if not _is_built:
 		return from_pos.distance_to(to_pos)
 
-	var target_cell = _find_nearest_free_cell(_world_to_cell(to_pos))
-	var start_cell = _find_nearest_free_cell(_world_to_cell(from_pos))
+	var target_cell = _find_nearest_free_cell(_world_to_cell(to_pos), to_pos)
+	var start_cell = _find_nearest_free_cell(_world_to_cell(from_pos), from_pos)
 	if target_cell.x < 0 or start_cell.x < 0:
 		return from_pos.distance_to(to_pos)
 
@@ -180,8 +180,8 @@ func get_next_path_direction(from_pos: Vector2, to_pos: Vector2) -> Vector2:
 	if not _is_built:
 		return (to_pos - from_pos).normalized()
 
-	var target_cell = _find_nearest_free_cell(_world_to_cell(to_pos))
-	var start_cell = _find_nearest_free_cell(_world_to_cell(from_pos))
+	var target_cell = _find_nearest_free_cell(_world_to_cell(to_pos), to_pos)
+	var start_cell = _find_nearest_free_cell(_world_to_cell(from_pos), from_pos)
 	if target_cell.x < 0 or start_cell.x < 0:
 		return (to_pos - from_pos).normalized()
 
@@ -298,16 +298,24 @@ func _cell_to_world(gx: int, gy: int) -> Vector2:
 	## Chuyển đổi tọa độ ô trên lưới sang tọa độ tâm của ô trong thế giới.
 	return Vector2((float(gx) + 0.5) * CELL_SIZE, (float(gy) + 0.5) * CELL_SIZE)
 
-func _find_nearest_free_cell(cell: Vector2i) -> Vector2i:
-	## Tìm ô trống gần nhất xung quanh nếu ô hiện tại bị tường đè lên.
+func _find_nearest_free_cell(cell: Vector2i, ref_pos: Vector2 = Vector2.INF) -> Vector2i:
+	## Tìm ô trống gần nhất theo khoảng cách Euclid thực tế nếu ô hiện tại bị tường đè lên.
 	if _blocked[cell.y * grid_w + cell.x] == 0:
 		return cell
+	var anchor: Vector2 = _cell_to_world(cell.x, cell.y) if ref_pos == Vector2.INF else ref_pos
 	for radius in range(1, 5):
+		var best_cell := Vector2i(-1, -1)
+		var best_dist_sq: float = INF
 		for dy in range(-radius, radius + 1):
 			for dx in range(-radius, radius + 1):
 				var nx = cell.x + dx
 				var ny = cell.y + dy
 				if nx >= 0 and nx < grid_w and ny >= 0 and ny < grid_h:
 					if _blocked[ny * grid_w + nx] == 0:
-						return Vector2i(nx, ny)
+						var d_sq = anchor.distance_squared_to(_cell_to_world(nx, ny))
+						if d_sq < best_dist_sq:
+							best_dist_sq = d_sq
+							best_cell = Vector2i(nx, ny)
+		if best_cell.x >= 0:
+			return best_cell
 	return Vector2i(-1, -1)

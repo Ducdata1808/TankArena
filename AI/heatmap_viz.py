@@ -351,22 +351,30 @@ def collect_live_matches(args, scene_rel: str = "Scenes/level.tscn", loaded_bund
     server.settimeout(1.0)
 
     godot_proc = None
-    if args.launch_godot:
+    use_gui = bool(getattr(args, "gui", False))
+    effective_time_scale = args.time_scale if args.time_scale is not None else (1.0 if use_gui else 16.0)
+    if args.launch_godot or use_gui:
         godot_bin = find_godot_bin(args.godot_bin)
         cmd = [
             godot_bin,
             "--path",
             project_dir,
-            "--headless",
+        ]
+        if not use_gui:
+            cmd.append("--headless")
+        cmd.extend([
             scene_rel,
             "--",
             "--self-play",
             "--general-spawn",
             "--dynamic-timeout",
             f"--port={args.port}",
-            f"--time-scale={args.time_scale}",
-        ]
-        print(f"[*] [{map_name}] Khởi chạy Godot: {scene_rel} (port={args.port}, {args.time_scale}x)")
+            f"--time-scale={effective_time_scale}",
+        ])
+        if getattr(args, "reward_profile", ""):
+            cmd.append(f"--reward-profile={args.reward_profile}")
+        mode_tag = "GUI" if use_gui else "Headless"
+        print(f"[*] [{map_name}] Khởi chạy Godot ({mode_tag}): {scene_rel} (port={args.port}, {effective_time_scale}x)")
         godot_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def handle_client(conn: socket.socket):
@@ -412,7 +420,7 @@ def collect_live_matches(args, scene_rel: str = "Scenes/level.tscn", loaded_bund
                             state_flags["outcomes"].clear()
                             data_store["matches"] += 1
                             m = data_store["matches"]
-                            if m == args.matches or m % max(1, args.matches // 3) == 0:
+                            if use_gui or m == args.matches or m % max(1, args.matches // 3) == 0:
                                 print(f"  [{map_name}] Trận {m:03d}/{args.matches} | P1={data_store['p1_wins']} P2={data_store['p2_wins']} TO={data_store['timeouts']}")
                             if m >= args.matches:
                                 state_flags["stop"] = True
@@ -477,6 +485,9 @@ def collect_live_matches(args, scene_rel: str = "Scenes/level.tscn", loaded_bund
                 t.start()
                 threads.append(t)
             except socket.timeout:
+                if godot_proc is not None and godot_proc.poll() is not None:
+                    print(f"[!] [{map_name}] Cửa sổ Godot đã đóng — kết thúc map này ({data_store['matches']}/{args.matches} trận).")
+                    break
                 continue
     finally:
         state_flags["stop"] = True
@@ -898,8 +909,11 @@ def parse_args():
     p.add_argument("--stochastic", action="store_true")
     p.add_argument("--port", type=int, default=11000)
     p.add_argument("--launch_godot", action="store_true")
+    p.add_argument("--gui", action="store_true", help="Mở cửa sổ Godot hiển thị trực quan ra màn hình (tự động bật --launch_godot, mặc định 1.0x)")
+    p.add_argument("--no_html", action="store_true", help="Chỉ chạy xem trực tiếp / in thống kê, không xuất file HTML")
     p.add_argument("--godot_bin", type=str, default="godot")
-    p.add_argument("--time_scale", type=float, default=16.0)
+    p.add_argument("--time_scale", type=float, default=None, help="Tốc độ mô phỏng (mặc định: 1.0x khi --gui, 16.0x khi headless)")
+    p.add_argument("--reward_profile", type=str, default="", help="Truyền --reward-profile=... sang Godot (vd: SHAPED_V15 để bật aim_snap_assist)")
     p.add_argument("--out", type=str, default="heatmap_report.html", help="File HTML xuất ra (khi chạy 1 map)")
     return p.parse_args()
 
@@ -908,7 +922,8 @@ if __name__ == "__main__":
     args = parse_args()
     if args.from_recording:
         data = collect_from_recording(args.from_recording)
-        generate_html_report(data, args.out)
+        if not args.no_html:
+            generate_html_report(data, args.out)
     elif args.all_maps:
         project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         scenes = ["Scenes/level.tscn"]
@@ -921,15 +936,22 @@ if __name__ == "__main__":
         weights_path = args.weights or (load_difficulty_preset(args.difficulty) or {}).get("weights", "../Models/ai_hard.pt")
         loaded_bundle = load_trained_rl_model(weights_path)
 
-        os.makedirs(args.out_dir, exist_ok=True)
+        if not args.no_html:
+            os.makedirs(args.out_dir, exist_ok=True)
         all_reports: List[Dict[str, Any]] = []
-        for idx, sc in enumerate(scenes):
-            map_name = os.path.splitext(os.path.basename(sc))[0]
-            print(f"\n=== [{idx + 1}/{len(scenes)}] Thu thập Heatmap: {map_name} ===")
-            rep = collect_live_matches(args, scene_rel=sc, loaded_bundle=loaded_bundle)
-            all_reports.append(rep)
-            generate_html_report(rep, os.path.join(args.out_dir, f"heatmap_{map_name}.html"))
-        generate_multi_map_dashboard(all_reports, os.path.join(args.out_dir, "heatmap_all_7_maps.html"))
+        try:
+            for idx, sc in enumerate(scenes):
+                map_name = os.path.splitext(os.path.basename(sc))[0]
+                print(f"\n=== [{idx + 1}/{len(scenes)}] Bản đồ: {map_name} ===")
+                rep = collect_live_matches(args, scene_rel=sc, loaded_bundle=loaded_bundle)
+                all_reports.append(rep)
+                if not args.no_html:
+                    generate_html_report(rep, os.path.join(args.out_dir, f"heatmap_{map_name}.html"))
+        except KeyboardInterrupt:
+            print("\n[!] Đã dừng theo yêu cầu người dùng (Ctrl+C).")
+        if not args.no_html and all_reports:
+            generate_multi_map_dashboard(all_reports, os.path.join(args.out_dir, "heatmap_all_7_maps.html"))
     else:
         data = collect_live_matches(args, scene_rel=args.scene)
-        generate_html_report(data, args.out)
+        if not args.no_html:
+            generate_html_report(data, args.out)

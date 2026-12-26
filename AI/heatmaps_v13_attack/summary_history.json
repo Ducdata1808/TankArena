@@ -1,0 +1,674 @@
+[
+  {
+    "iteration": 1709,
+    "label": "Iter 1709 | SHAPED_V13 | v3 | WR:56% TO:0% | R:+2.94",
+    "total_matches": 2368,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 339,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 30.9,
+        "border_pct": 16.0,
+        "corner_pct": 4.5
+      },
+      {
+        "map": "map_corridors",
+        "matches": 346,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 21.5,
+        "border_pct": 17.2,
+        "corner_pct": 4.3
+      },
+      {
+        "map": "map_cross",
+        "matches": 349,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 40.2,
+        "border_pct": 14.9,
+        "corner_pct": 2.2
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 310,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 34.4,
+        "border_pct": 13.7,
+        "corner_pct": 1.6
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 312,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 41.8,
+        "border_pct": 11.0,
+        "corner_pct": 3.2
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 363,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 36.5,
+        "border_pct": 15.8,
+        "corner_pct": 2.6
+      },
+      {
+        "map": "map_pillars",
+        "matches": 349,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 27.8,
+        "border_pct": 10.3,
+        "corner_pct": 2.3
+      }
+    ]
+  },
+  {
+    "iteration": 1759,
+    "label": "Iter 1759 | SHAPED_V13 | v3 | WR:48% TO:0% | R:+0.09",
+    "total_matches": 2373,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 332,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 41.2,
+        "border_pct": 10.8,
+        "corner_pct": 0.8
+      },
+      {
+        "map": "map_corridors",
+        "matches": 346,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 31.3,
+        "border_pct": 11.6,
+        "corner_pct": 3.1
+      },
+      {
+        "map": "map_cross",
+        "matches": 360,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 47.9,
+        "border_pct": 10.4,
+        "corner_pct": 0.0
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 330,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 45.9,
+        "border_pct": 6.2,
+        "corner_pct": 0.4
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 304,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 35.6,
+        "border_pct": 16.3,
+        "corner_pct": 4.4
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 353,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 31.0,
+        "border_pct": 9.2,
+        "corner_pct": 3.4
+      },
+      {
+        "map": "map_pillars",
+        "matches": 348,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 32.1,
+        "border_pct": 14.3,
+        "corner_pct": 0.7
+      }
+    ]
+  },
+  {
+    "iteration": 1809,
+    "label": "Iter 1809 | SHAPED_V13 | v3 | WR:56% TO:0% | R:+2.93",
+    "total_matches": 2423,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 337,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 36.3,
+        "border_pct": 9.2,
+        "corner_pct": 3.1
+      },
+      {
+        "map": "map_corridors",
+        "matches": 351,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 28.8,
+        "border_pct": 14.1,
+        "corner_pct": 4.2
+      },
+      {
+        "map": "map_cross",
+        "matches": 367,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 54.6,
+        "border_pct": 6.7,
+        "corner_pct": 1.0
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 314,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 37.4,
+        "border_pct": 12.3,
+        "corner_pct": 2.3
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 332,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 44.7,
+        "border_pct": 3.1,
+        "corner_pct": 0.4
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 355,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 35.3,
+        "border_pct": 12.3,
+        "corner_pct": 1.8
+      },
+      {
+        "map": "map_pillars",
+        "matches": 367,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 44.0,
+        "border_pct": 10.9,
+        "corner_pct": 1.2
+      }
+    ]
+  },
+  {
+    "iteration": 1859,
+    "label": "Iter 1859 | SHAPED_V13 | v3 | WR:64% TO:0% | R:+6.25",
+    "total_matches": 2521,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 359,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 37.5,
+        "border_pct": 9.1,
+        "corner_pct": 0.3
+      },
+      {
+        "map": "map_corridors",
+        "matches": 360,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 34.5,
+        "border_pct": 6.3,
+        "corner_pct": 0.8
+      },
+      {
+        "map": "map_cross",
+        "matches": 384,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 42.9,
+        "border_pct": 11.6,
+        "corner_pct": 0.0
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 344,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 33.4,
+        "border_pct": 9.7,
+        "corner_pct": 1.8
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 333,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 34.2,
+        "border_pct": 8.9,
+        "corner_pct": 3.2
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 375,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 39.7,
+        "border_pct": 15.0,
+        "corner_pct": 1.7
+      },
+      {
+        "map": "map_pillars",
+        "matches": 366,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 34.9,
+        "border_pct": 10.8,
+        "corner_pct": 2.0
+      }
+    ]
+  },
+  {
+    "iteration": 1909,
+    "label": "Iter 1909 | SHAPED_V13 | v3 | WR:52% TO:0% | R:+2.29",
+    "total_matches": 2531,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 369,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 29.9,
+        "border_pct": 8.4,
+        "corner_pct": 1.3
+      },
+      {
+        "map": "map_corridors",
+        "matches": 377,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 19.9,
+        "border_pct": 23.9,
+        "corner_pct": 6.1
+      },
+      {
+        "map": "map_cross",
+        "matches": 374,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 49.7,
+        "border_pct": 11.9,
+        "corner_pct": 0.4
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 336,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 38.8,
+        "border_pct": 11.8,
+        "corner_pct": 1.1
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 328,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 36.3,
+        "border_pct": 8.3,
+        "corner_pct": 2.1
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 371,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 44.4,
+        "border_pct": 14.0,
+        "corner_pct": 0.2
+      },
+      {
+        "map": "map_pillars",
+        "matches": 376,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 36.6,
+        "border_pct": 10.7,
+        "corner_pct": 0.9
+      }
+    ]
+  },
+  {
+    "iteration": 1959,
+    "label": "Iter 1959 | SHAPED_V13 | v3 | WR:54% TO:0% | R:+4.25",
+    "total_matches": 2461,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 351,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 35.0,
+        "border_pct": 12.4,
+        "corner_pct": 1.7
+      },
+      {
+        "map": "map_corridors",
+        "matches": 372,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 19.0,
+        "border_pct": 16.5,
+        "corner_pct": 1.6
+      },
+      {
+        "map": "map_cross",
+        "matches": 373,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 46.0,
+        "border_pct": 12.7,
+        "corner_pct": 2.6
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 327,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 41.8,
+        "border_pct": 5.8,
+        "corner_pct": 2.4
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 319,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 52.5,
+        "border_pct": 6.2,
+        "corner_pct": 2.4
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 360,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 29.2,
+        "border_pct": 10.3,
+        "corner_pct": 0.7
+      },
+      {
+        "map": "map_pillars",
+        "matches": 359,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 41.4,
+        "border_pct": 12.3,
+        "corner_pct": 1.0
+      }
+    ]
+  },
+  {
+    "iteration": 2009,
+    "label": "Iter 2009 | SHAPED_V13 | v3 | WR:46% TO:2% | R:+1.13",
+    "total_matches": 2488,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 357,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 38.6,
+        "border_pct": 8.1,
+        "corner_pct": 0.5
+      },
+      {
+        "map": "map_corridors",
+        "matches": 365,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 28.2,
+        "border_pct": 13.2,
+        "corner_pct": 1.8
+      },
+      {
+        "map": "map_cross",
+        "matches": 374,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 53.2,
+        "border_pct": 6.8,
+        "corner_pct": 0.6
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 331,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 48.4,
+        "border_pct": 9.1,
+        "corner_pct": 1.3
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 336,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 48.3,
+        "border_pct": 6.8,
+        "corner_pct": 2.6
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 371,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 35.2,
+        "border_pct": 20.9,
+        "corner_pct": 0.7
+      },
+      {
+        "map": "map_pillars",
+        "matches": 354,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 46.1,
+        "border_pct": 11.7,
+        "corner_pct": 2.5
+      }
+    ]
+  },
+  {
+    "iteration": 2059,
+    "label": "Iter 2059 | SHAPED_V13 | v3 | WR:56% TO:0% | R:+3.36",
+    "total_matches": 2476,
+    "maps": [
+      {
+        "map": "level",
+        "matches": 365,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 44.5,
+        "border_pct": 6.4,
+        "corner_pct": 4.2
+      },
+      {
+        "map": "map_corridors",
+        "matches": 381,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 33.2,
+        "border_pct": 9.9,
+        "corner_pct": 0.0
+      },
+      {
+        "map": "map_cross",
+        "matches": 355,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 47.6,
+        "border_pct": 8.5,
+        "corner_pct": 1.9
+      },
+      {
+        "map": "map_maze_labyrinth",
+        "matches": 344,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 47.6,
+        "border_pct": 11.0,
+        "corner_pct": 1.6
+      },
+      {
+        "map": "map_maze_zigzag",
+        "matches": 316,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 50.9,
+        "border_pct": 9.6,
+        "corner_pct": 3.9
+      },
+      {
+        "map": "map_open_cover",
+        "matches": 360,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 22.7,
+        "border_pct": 8.3,
+        "corner_pct": 3.6
+      },
+      {
+        "map": "map_pillars",
+        "matches": 355,
+        "p1_samples": 1142,
+        "p2_samples": 1142,
+        "p1_shots": 150,
+        "p2_shots": 150,
+        "center_pct": 35.5,
+        "border_pct": 16.0,
+        "corner_pct": 4.4
+      }
+    ]
+  }
+]

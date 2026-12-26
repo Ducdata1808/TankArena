@@ -23,10 +23,11 @@ var current_ammo: int = 5
 @export var ammo_regen_interval: float = 2.0
 var ammo_regen_timer: float = 0.0
 
-@export var speed: float = 220.0
-@export var rotation_speed: float = 4.5
-@export var move_accel: float = 1100.0
-@export var move_decel: float = 1400.0
+@export var speed: float = 245.0
+@export_range(0.4, 1.0, 0.02) var reverse_speed_ratio: float = 0.72
+@export var rotation_speed: float = 4.6
+@export var move_accel: float = 1250.0
+@export var move_decel: float = 1550.0
 @export var tank_controls: bool = true # false: 8-way directional, true: tank controls (tiến/lùi + xoay)
 
 @export var bullet_scene: PackedScene = preload("res://Scenes/bullet.tscn")
@@ -286,7 +287,7 @@ func _apply_movement(input_dir: Vector2, delta: float) -> void:
 		if input_dir.y < 0:
 			target_vel = forward * speed
 		elif input_dir.y > 0:
-			target_vel = -forward * (speed * 0.6)
+			target_vel = -forward * (speed * reverse_speed_ratio)
 		var rate: float = move_accel if target_vel.length_squared() > 1.0 else move_decel
 		velocity = velocity.move_toward(target_vel, rate * delta)
 	else:
